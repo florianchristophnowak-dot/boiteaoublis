@@ -602,37 +602,82 @@
     return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
   }
 
+  /* Strg + Z in einem Textfeld meint den Tippfehler, nicht den Bestand. Der
+     Browser nimmt dort seine eigene Tipparbeit zurück – aber nur, solange es
+     welche gibt: in dem Feld, in dem zuletzt getippt wurde, und nur, wenn
+     noch etwas darin steht. Ein leeres Feld (etwa nach „Auf die Tafel“)
+     gibt Strg + Z an den Bestand weiter. */
+  var typedField = null;
+
+  function trackTyping() {
+    document.addEventListener('input', function (event) { typedField = event.target; }, true);
+    document.addEventListener('focusout', function (event) {
+      if (event.target === typedField) typedField = null;
+    }, true);
+  }
+
+  function isTextEntry(node) {
+    return !!node && (isTextField(node) || node.isContentEditable === true);
+  }
+
+  function hasTypedWork(node) {
+    if (!isTextEntry(node) || node !== typedField) return false;
+    return node.isContentEditable ? node.textContent !== '' : node.value !== '';
+  }
+
   function bindShortcuts() {
+    trackTyping();
     document.addEventListener('keydown', function (event) {
       var mod = event.ctrlKey || event.metaKey;
+      var key = String(event.key || '').toLowerCase();
+      var wantsUndo = mod && key === 'z' && !event.shiftKey;
+      var wantsRedo = mod && ((key === 'z' && event.shiftKey) || key === 'y');
+      var wantsView = event.altKey && !mod && /^[1-9]$/.test(event.key);
 
-      if (mod && event.key.toLowerCase() === 'k') { event.preventDefault(); openSearch(); return; }
-      if (mod && event.key.toLowerCase() === 'l') { event.preventDefault(); openLiveHelp(); return; }
-      if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's') {
+      if (mod && !event.shiftKey && !event.altKey && key === 's') {
         // Strg + S speichert – hier heißt das: die Sicherungsdatei erstellen.
         // (Der Browser würde sonst anbieten, die Seite selbst zu speichern.)
         event.preventDefault();
-        if (!document.querySelector('.modal-backdrop')) backupNow();
+        if (!BAO.modal.isOpen()) backupNow();
         return;
       }
-      if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+
+      // Solange ein Dialog offen ist, gehört die Tastatur dem Dialog. Was
+      // hier sonst gilt, würde hinter ihm wirken: die Ansicht wechseln, die
+      // Suche darüberlegen oder den Bestand zurückdrehen, während vorn
+      // jemand einen Tippfehler korrigieren will.
+      if (BAO.modal.isOpen()) {
+        if (wantsUndo || wantsRedo) {
+          // Im Textfeld macht der Browser die Tipparbeit rückgängig.
+          if (!isTextEntry(event.target)) event.preventDefault();
+        } else if (wantsView || (mod && (key === 'k' || key === 'l' || key === 'b'))) {
+          event.preventDefault();
+        }
+        return;
+      }
+
+      if (mod && key === 'k') { event.preventDefault(); openSearch(); return; }
+      if (mod && key === 'l') { event.preventDefault(); openLiveHelp(); return; }
+      if (wantsUndo) {
+        if (hasTypedWork(event.target)) return;
         event.preventDefault();
         var label = BAO.store.undo();
         BAO.toast.show(label ? 'Rückgängig: ' + label : 'Nichts zum Rückgängigmachen.', { timeout: 2600 });
         return;
       }
-      if (mod && ((event.key.toLowerCase() === 'z' && event.shiftKey) || event.key.toLowerCase() === 'y')) {
+      if (wantsRedo) {
+        if (hasTypedWork(event.target)) return;
         event.preventDefault();
         var redone = BAO.store.redo();
         BAO.toast.show(redone ? 'Wiederhergestellt: ' + redone : 'Nichts zum Wiederherstellen.', { timeout: 2600 });
         return;
       }
-      if (mod && event.key.toLowerCase() === 'b') {
+      if (mod && key === 'b') {
         event.preventDefault();
         if (BAO.output.isWindowOpen()) BAO.output.closeWindow(); else ensureOutput();
         return;
       }
-      if (event.altKey && !mod && /^[1-9]$/.test(event.key)) {
+      if (wantsView) {
         var route = ROUTES.filter(function (r) { return r.key === event.key; })[0];
         if (route) { event.preventDefault(); go(route.path); }
         return;
@@ -762,10 +807,21 @@
       var label = document.querySelector('[data-bind="storage-state"]');
       if (!foot || !label) return;
       var detail = event.detail || {};
+      // Die Fußzeile nennt nur den Stand. Was zu tun ist, sagt die bleibende
+      // Meldung unter der Kopfzeile (ui/safeguard.js) – sie ist nicht zu übersehen.
+      var trouble = {
+        quota: 'Nicht gespeichert – Speicher voll',
+        failed: 'Nicht gespeichert',
+        session: 'Nur für diese Sitzung gespeichert'
+      };
       foot.dataset.storage = detail.state === 'ok' ? 'ok' : 'error';
-      label.textContent = detail.state === 'ok'
-        ? 'Automatisch lokal gespeichert' + (detail.savedAt ? ' · ' + util.relativeDate(detail.savedAt) : '')
-        : detail.message || 'Speicherung nicht möglich';
+      if (detail.state === 'ok') {
+        label.textContent = 'Automatisch lokal gespeichert' + (detail.savedAt ? ' · ' + util.relativeDate(detail.savedAt) : '');
+      } else if (detail.state === 'hold') {
+        label.textContent = 'Speichern angehalten';
+      } else {
+        label.textContent = trouble[detail.kind] || detail.message || 'Speicherung nicht möglich';
+      }
       label.title = detail.message || '';
     });
   }
@@ -807,10 +863,15 @@
     bindFileDrop();
     renderView();
     renderBackupState();
-    remindBackup();
 
     var storage = BAO.store.storageInfo();
     document.dispatchEvent(new CustomEvent('bao:storage', { detail: storage }));
+    // Meldungen zum Speicher und – falls der abgelegte Bestand beschädigt
+    // oder neuer ist – die Rückfrage, bevor irgendetwas überschrieben wird.
+    BAO.safeguard.start();
+    // Solange darüber noch nicht entschieden ist, wäre die Erinnerung an
+    // die Sicherungsdatei nur Lärm.
+    if (!BAO.store.hold()) remindBackup();
     if (!storage.available) {
       BAO.toast.error('Der Browser erlaubt keine dauerhafte lokale Speicherung. '
         + 'Bitte exportiere deine Daten vor dem Schließen im Bereich „Daten“.', { timeout: 0 });

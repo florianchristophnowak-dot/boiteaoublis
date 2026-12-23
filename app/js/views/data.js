@@ -60,6 +60,61 @@
         + 'nicht mehr benötigte Whiteboards löschen schafft Luft.');
   }
 
+  /* --- Beiseitegelegte Stände --------------------------------------------------------- */
+
+  /**
+   * Was die App nicht überschrieben hat, als der abgelegte Bestand beschädigt
+   * war oder aus einer neueren Programmversion stammte (siehe core/store.js).
+   * Hier lässt es sich als Datei sichern und – wenn es nicht mehr gebraucht
+   * wird – löschen. Das Löschen schafft Platz im Browserspeicher.
+   */
+  function asideNote(app) {
+    var copies = BAO.storage.listAside();
+    if (!copies.length) return null;
+    var one = copies.length === 1;
+    return h('div.note.note--warn', { dataset: { aside: String(copies.length) } },
+      h('strong', { text: (one ? 'Ein beiseitegelegter Stand. ' : copies.length + ' beiseitegelegte Stände. ') }),
+      'Die App hat ' + (one ? 'ihn' : 'sie') + ' nicht überschrieben, als der Bestand beschädigt war oder aus einer '
+        + 'neueren Programmversion stammte. Ein lesbarer Stand lässt sich als Datei sichern und oben wieder einlesen.',
+      h('div.stack.stack--tight', { style: { 'margin-top': 'var(--sp-2)' } },
+        copies.map(function (copy) {
+          var when = copy.savedAt ? util.formatDateTime(copy.savedAt) : 'ohne Datum';
+          return h('div.row', { dataset: { asideKey: copy.key } },
+            h('span', { text: when + ' · ' + BAO.safeguard.sizeLabel(copy.size) }),
+            h('span.spacer'),
+            h('button.btn.btn--sm', {
+              type: 'button', text: 'Als Datei sichern',
+              onclick: function () {
+                var raw = BAO.storage.readAside(copy.key);
+                if (raw === null) { app.renderView(); return; }
+                BAO.toast.ok('Gesichert als ' + BAO.safeguard.saveRawAsFile(raw) + ' – die Datei liegt im Download-Ordner.',
+                  { timeout: 7000 });
+              }
+            }),
+            h('button.btn.btn--sm.btn--danger', {
+              type: 'button', text: 'Löschen',
+              onclick: function () {
+                BAO.modal.confirm({
+                  title: 'Beiseitegelegten Stand löschen?',
+                  text: 'Der Stand vom ' + when + ' wird aus dem Speicher des Browsers entfernt.',
+                  detail: 'Das lässt sich nicht rückgängig machen. Wer ihn noch brauchen könnte, sichert ihn vorher als Datei.',
+                  confirmLabel: 'Löschen', danger: true
+                }).then(function (confirmed) {
+                  if (!confirmed) return;
+                  BAO.storage.removeAside(copy.key);
+                  // War der Speicher voll, ist jetzt wieder Platz für den Bestand.
+                  BAO.store.flush();
+                  BAO.toast.ok('Der beiseitegelegte Stand ist gelöscht.');
+                  app.renderView();
+                });
+              }
+            })
+          );
+        })
+      )
+    );
+  }
+
   /* --- Beispieldaten ---------------------------------------------------------------- */
 
   function removeSamples() {
@@ -175,11 +230,7 @@
               confirmLabel: 'Ersetzen', danger: true
             }).then(function (confirmed) {
               if (!confirmed) return false;
-              // Der Bestand entspricht danach genau dieser Datei.
-              if (!incoming.meta.lastBackupAt && result.meta.exportedAt) incoming.meta.lastBackupAt = result.meta.exportedAt;
-              incoming.meta.unsavedSince = '';
-              incoming.meta.changedAt = incoming.meta.changedAt || '';
-              BAO.store.replaceState(incoming, 'Sicherung wiederhergestellt');
+              restoreIncoming(result);
               BAO.toast.undoable('Bestand aus der Sicherung wiederhergestellt.', { timeout: 12000 });
               return true;
             });
@@ -189,25 +240,65 @@
     });
   }
 
+  function showRejectedFile(result) {
+    return BAO.modal.open({
+      title: 'Diese Datei kann nicht eingelesen werden',
+      width: '520px',
+      body: h('div.stack', {},
+        h('div.note.note--danger', {}, h('ul', {}, result.errors.map(function (e) { return h('li', { text: e }); }))),
+        h('p', { text: 'Der vorhandene Bestand wurde nicht verändert.' })
+      ),
+      actions: [{ label: 'Verstanden', value: null, kind: 'primary' }]
+    });
+  }
+
+  /** Der Bestand entspricht nach dem Wiederherstellen genau der Datei. */
+  function restoreIncoming(result) {
+    var incoming = result.incoming;
+    if (!incoming.meta.lastBackupAt && result.meta.exportedAt) incoming.meta.lastBackupAt = result.meta.exportedAt;
+    incoming.meta.unsavedSince = '';
+    incoming.meta.changedAt = incoming.meta.changedAt || '';
+    BAO.store.replaceState(incoming, 'Sicherung wiederhergestellt');
+  }
+
   function handleBackupFile(file) {
     if (!file) return;
     util.readFileAsText(file).then(function (text) {
       var result = BAO.backup.analyse(text, BAO.store.getState());
-      if (!result.ok) {
-        BAO.modal.open({
-          title: 'Diese Datei kann nicht eingelesen werden',
-          width: '520px',
-          body: h('div.stack', {},
-            h('div.note.note--danger', {}, h('ul', {}, result.errors.map(function (e) { return h('li', { text: e }); }))),
-            h('p', { text: 'Der vorhandene Bestand wurde nicht verändert.' })
-          ),
-          actions: [{ label: 'Verstanden', value: null, kind: 'primary' }]
-        });
-        return;
-      }
+      if (!result.ok) { showRejectedFile(result); return; }
       showImportDialog(result);
     }).catch(function (err) {
       BAO.toast.error('Die Datei konnte nicht gelesen werden: ' + err.message);
+    });
+  }
+
+  /**
+   * Setzt eine Sicherungsdatei an die Stelle des Bestands – ohne die Frage
+   * nach dem Zusammenführen. Gedacht für den Start mit einem beschädigten
+   * Bestand: Dort gibt es nichts, womit sich zusammenführen ließe.
+   * @returns {Promise<boolean>} true, wenn die Datei eingelesen wurde
+   */
+  function restoreBackupFile(file) {
+    if (!file) return Promise.resolve(false);
+    return util.readFileAsText(file).then(function (text) {
+      var result = BAO.backup.analyse(text, BAO.store.getState());
+      if (!result.ok) { showRejectedFile(result); return false; }
+      var content = BAO.stock.describeContent(Object.assign({}, result.meta.counts, { units: 0 }));
+      return BAO.modal.confirm({
+        title: 'Diese Sicherungsdatei einlesen?',
+        text: (result.meta.exportedAt ? 'Erstellt am ' + util.formatDateTime(result.meta.exportedAt) + '. ' : '')
+          + (content ? 'Sie enthält: ' + content + '.' : 'Sie enthält noch keine eigenen Inhalte.'),
+        detail: 'Der Inhalt der Datei wird zum Bestand dieser App.',
+        confirmLabel: 'Einlesen'
+      }).then(function (confirmed) {
+        if (!confirmed) return false;
+        restoreIncoming(result);
+        BAO.toast.ok('Bestand aus der Sicherungsdatei wiederhergestellt.', { timeout: 7000 });
+        return true;
+      });
+    }).catch(function (err) {
+      BAO.toast.error('Die Datei konnte nicht gelesen werden: ' + err.message);
+      return false;
     });
   }
 
@@ -522,7 +613,8 @@
                   });
                 }
               }))
-            : null
+            : null,
+          asideNote(app)
         )
       ),
 
@@ -605,6 +697,6 @@
   BAO.views = BAO.views || {};
   BAO.views.data = {
     render: render, exportAll: exportAll, removeSamples: removeSamples,
-    handleBackupFile: handleBackupFile, handleCsvFile: handleCsvFile
+    handleBackupFile: handleBackupFile, restoreBackupFile: restoreBackupFile, handleCsvFile: handleCsvFile
   };
 })(window.BAO = window.BAO || {});

@@ -27,7 +27,7 @@ Ein Import akzeptiert auch den bloßen Zustand (ohne Hülle), sofern er `schemaV
               lastBackupAt, unsavedSince, changedAt },   // Stand der Sicherung, siehe unten
   settings: { … },                 // siehe unten
   ui:       { subjectId, groupId, recentBanks[], recentGroups[],
-              backupHintOn, sampleNoteHidden },
+              backupHintOn, usageHintOn, sampleNoteHidden },
   functions: [ { id, label, order } ],   // kommunikative Funktionen
   subjects:  [ … ], groups: [ … ], units: [ … ],
   lexemes:   [ … ], starters: [ … ], banks: [ … ], boards: [ … ],
@@ -48,6 +48,7 @@ denn unbekannte Felder in `meta` und `ui` bleiben beim Laden erhalten.
 | `meta.unsavedSince` | Zeitpunkt der ersten inhaltlichen Änderung seit dieser Datei; leer = nichts Ungesichertes. Gesetzt wird es von jeder Änderung, die sich rückgängig machen lässt – Einstellungen und Ansichtswechsel zählen nicht. |
 | `meta.changedAt` | Zeitpunkt der letzten inhaltlichen Änderung. Fehlt das Feld, stammt der Bestand aus einer älteren Programmversion und gilt ab dem ersten Start als ungesichert. |
 | `ui.backupHintOn` | Tag (`JJJJ-MM-TT`), an dem zuletzt an die Sicherung erinnert wurde – höchstens einmal täglich. |
+| `ui.usageHintOn` | Tag (`JJJJ-MM-TT`), an dem zuletzt auf den fast vollen Browserspeicher hingewiesen wurde – höchstens einmal täglich. |
 | `ui.sampleNoteHidden` | `true`, sobald der Hinweis auf die Beispieldaten ausgeblendet wurde. |
 
 `BAO.backup.status(state)` wertet das aus: `{ last, never, dirty, ageDays, unsavedDays, due }`. Fällig
@@ -261,6 +262,33 @@ Einstellungen bleiben diese Vorlieben beim Zusammenführen lokal.
 
 `BAO.deck.fieldsForLevel(level, fieldLevels)` erzeugt daraus die Sichtbarkeitszuordnung. Die Lehrkraft kann
 in der Steuerung einzelne Felder übersteuern; ein Stufenwechsel setzt die Übersteuerung zurück.
+
+## Im Speicher des Browsers
+
+| Schlüssel | Inhalt |
+|---|---|
+| `bao.state.v1` | der Zustand als JSON-Text |
+| `bao.safety.v1` | Sicherheitskopie vor dem letzten Ersetzen (Import, Zurücksetzen): `{ savedAt, state }` |
+| `bao.state.v1.broken.<Zeitstempel>` | ein beiseitegelegter Stand, unverändert. Er entsteht, bevor etwas an die Stelle eines unlesbaren oder reparierten Bestands tritt; unter *Daten* lässt er sich als Datei sichern und löschen. |
+
+`app/js/core/store.js` schreibt nur, was sich im eigenen Fenster geändert hat. Vor jedem Schreiben
+vergleicht es den abgelegten Text mit dem, den es zuletzt selbst gelesen oder geschrieben hat. Weicht er
+ab, hat ein anderes Fenster gespeichert: Dessen Stand wird übernommen (`ui.subjectId` und `ui.groupId`
+bleiben die des Fensters) oder – bei eigenen ungespeicherten Änderungen – zur Wahl gestellt.
+
+Solange eine Entscheidung aussteht, ist der Speicher angehalten und es wird nichts geschrieben.
+`BAO.store.hold()` nennt den Grund:
+
+| `reason` | Lage |
+|---|---|
+| `corrupt` | Der abgelegte Bestand ist nicht lesbar. |
+| `repaired` | Er war lesbar, aber erst nach Reparaturen durch `validateState`. |
+| `newer` | Er hat eine höhere `schemaVersion` als diese Programmversion – nur ansehen. |
+| `conflict` | Ein anderes Fenster hat gespeichert, während es hier Ungespeichertes gab. |
+| `foreign` | Ein anderes Fenster hat etwas abgelegt, das dieses nicht übernehmen kann – neu laden. |
+
+Der Speicherstand geht als Ereignis `bao:storage` an die Oberfläche, besondere Vorfälle als
+`bao:incident`; `app/js/ui/safeguard.js` macht daraus die bleibende Meldung und die Rückfragen.
 
 ## Migrationen
 

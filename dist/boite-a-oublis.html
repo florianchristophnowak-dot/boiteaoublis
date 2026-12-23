@@ -1,6 +1,6 @@
 <!--
   Boîte à Oublis 1.2.0 – © Florian Nowak
-  Erzeugt am 2026-11-11T21:22:50.695Z aus app/index.html.
+  Erzeugt am 2026-12-23T17:35:57.427Z aus app/index.html.
   Diese Datei ist vollständig eigenständig: einfach im Browser öffnen.
 -->
 <!doctype html>
@@ -403,6 +403,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
   padding: var(--sp-3) var(--sp-5) var(--sp-4); border-top: 1px solid var(--line);
   display: flex; gap: var(--sp-2); justify-content: flex-end; flex-wrap: wrap;
 }
+/* Rückfrage, bevor Eingaben verworfen werden – steht über den Schaltflächen. */
+.modal__guard {
+  display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
+  padding: var(--sp-3) var(--sp-5); border-top: 1px solid var(--line);
+  background: var(--danger-soft); font-size: var(--fs-sm);
+}
+.modal__guard-text { flex: 1 1 16rem; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* --- Formular-Raster ---------------------------------------------------- */
@@ -431,9 +438,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .shell {
   display: grid;
   grid-template-columns: var(--rail-w) minmax(0, 1fr);
-  grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--foot-h);
+  grid-template-rows: var(--topbar-h) auto minmax(0, 1fr) var(--foot-h);
   grid-template-areas:
     "topbar topbar"
+    "alarm  alarm"
     "rail   main"
     "foot   foot";
   height: 100vh;
@@ -483,6 +491,30 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
   .btn__label { display: none; }
   .topbar__actions .kbd { display: none; }
   .ctx-select__label { display: none; }
+}
+
+/* --- Bleibende Meldung zum Speicher ---------------------------------------
+   Steht da, solange nicht gespeichert wird (voller Speicher, angehaltener
+   Speicher). Im Rahmen der App ein Streifen unter der Kopfzeile, der nichts
+   verdeckt; im Vollbild des Whiteboards schwebt sie oben rechts. */
+.alarm-slot { grid-area: alarm; min-width: 0; }
+.alarm-slot:empty { display: none; }
+.alarm {
+  display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--danger-soft); color: var(--ink);
+  border-bottom: 1px solid var(--danger); font-size: var(--fs-sm);
+}
+.alarm__text { flex: 1 1 24rem; min-width: 0; }
+.alarm__text strong { color: var(--danger); }
+.alarm__note { color: var(--ink-2); }
+.alarm__actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.alarm .btn:not(.btn--primary) { background: var(--surface); }
+:fullscreen > .alarm {
+  position: absolute; top: var(--sp-3); right: var(--sp-3); z-index: 6;
+  width: min(460px, calc(100% - 2 * var(--sp-3)));
+  border: 1px solid var(--danger); border-radius: var(--r-md); box-shadow: var(--shadow-2);
+  -webkit-user-select: text; user-select: text;
 }
 
 /* --- Navigationsleiste -------------------------------------------------- */
@@ -1432,6 +1464,9 @@ body[data-projecting="true"] .toast-root { display: none; }
       </div>
     </header>
 
+    <!-- Bleibende Meldung, wenn nicht gespeichert wird – sonst leer und ohne Höhe. -->
+    <div class="alarm-slot" id="alarm-slot"></div>
+
     <nav class="rail" id="rail" aria-label="Hauptnavigation"></nav>
 
     <main class="main" id="view" tabindex="-1"></main>
@@ -1818,19 +1853,64 @@ body[data-projecting="true"] .toast-root { display: none; }
     if (probe()) { try { window.localStorage.removeItem(key); } catch (err) { lastError = err; } }
   }
 
-  function loadState() {
-    var raw = read(KEY);
-    if (!raw) return null;
-    try { return JSON.parse(raw); }
-    catch (err) {
-      // Beschädigte Daten niemals stillschweigend überschreiben.
-      write(KEY + '.broken.' + Date.now(), raw);
-      lastError = err;
-      return null;
-    }
+  /* Der Bestand als Text, so wie er abgelegt ist. Der Speicher (store.js)
+     merkt sich, was er zuletzt gelesen oder geschrieben hat – steht hier
+     etwas anderes, hat ein anderes Fenster geschrieben. */
+  function readRaw() { return read(KEY); }
+
+  function writeRaw(raw) { return write(KEY, raw); }
+
+  function removeRaw() { remove(KEY); }
+
+  /* --- Beiseitegelegte Stände -----------------------------------------------
+     Ein Bestand, den diese Programmversion nicht unverändert übernehmen kann
+     (beschädigt, teilweise unlesbar, aus einer neueren Version), wird niemals
+     stillschweigend überschrieben. Bevor etwas an seine Stelle tritt, wandert
+     er unverändert unter einen eigenen Schlüssel – abrufbar unter „Daten“. */
+  var ASIDE_PREFIX = KEY + '.broken.';
+
+  function setAside(raw) {
+    var key = ASIDE_PREFIX + Date.now();
+    var result = write(key, raw);
+    if (!result.ok) delete memory[key];
+    return { ok: result.ok, key: key };
   }
 
-  function saveState(state) { return write(KEY, JSON.stringify(state)); }
+  function asideKeys() {
+    var keys = [];
+    if (probe()) {
+      try {
+        for (var i = 0; i < window.localStorage.length; i++) {
+          var key = window.localStorage.key(i);
+          if (key && key.indexOf(ASIDE_PREFIX) === 0) keys.push(key);
+        }
+      } catch (err) { lastError = err; }
+    } else {
+      Object.keys(memory).forEach(function (key) { if (key.indexOf(ASIDE_PREFIX) === 0) keys.push(key); });
+    }
+    return keys;
+  }
+
+  /** @returns {{key: string, savedAt: string, size: number}[]} – jüngster zuerst */
+  function listAside() {
+    return asideKeys().map(function (key) {
+      var stamp = Number(key.slice(ASIDE_PREFIX.length));
+      var raw = read(key) || '';
+      return {
+        key: key,
+        savedAt: isFinite(stamp) && stamp > 0 ? new Date(stamp).toISOString() : '',
+        size: raw.length
+      };
+    }).sort(function (a, b) { return a.savedAt < b.savedAt ? 1 : (a.savedAt > b.savedAt ? -1 : 0); });
+  }
+
+  function readAside(key) {
+    return key && key.indexOf(ASIDE_PREFIX) === 0 ? read(key) : null;
+  }
+
+  function removeAside(key) {
+    if (key && key.indexOf(ASIDE_PREFIX) === 0) remove(key);
+  }
 
   function saveSafetyCopy(state) {
     return write(SAFETY_KEY, JSON.stringify({ savedAt: new Date().toISOString(), state: state }));
@@ -1840,6 +1920,13 @@ body[data-projecting="true"] .toast-root { display: none; }
     var raw = read(SAFETY_KEY);
     if (!raw) return null;
     try { return JSON.parse(raw); } catch (err) { return null; }
+  }
+
+  function hasSafetyCopy() {
+    // Bewusst am Speicher selbst gefragt: Was nur im Arbeitsspeicher liegt,
+    // weil das Schreiben misslang, überlebt das Schließen nicht.
+    if (!probe()) return SAFETY_KEY in memory;
+    try { return window.localStorage.getItem(SAFETY_KEY) !== null; } catch (err) { lastError = err; return false; }
   }
 
   function approximateSize() {
@@ -1883,10 +1970,16 @@ body[data-projecting="true"] .toast-root { display: none; }
     KEY: KEY,
     isAvailable: probe,
     lastError: function () { return lastError; },
-    loadState: loadState,
-    saveState: saveState,
+    readRaw: readRaw,
+    writeRaw: writeRaw,
+    removeRaw: removeRaw,
+    setAside: setAside,
+    listAside: listAside,
+    readAside: readAside,
+    removeAside: removeAside,
     saveSafetyCopy: saveSafetyCopy,
     loadSafetyCopy: loadSafetyCopy,
+    hasSafetyCopy: hasSafetyCopy,
     approximateSize: approximateSize,
     usage: usage,
     dropSafetyCopy: dropSafetyCopy,
@@ -2540,6 +2633,16 @@ body[data-projecting="true"] .toast-root { display: none; }
    Zustandsspeicher
    Ein einziger Zustand, veränderbar nur über commit(). Jeder commit legt eine
    Momentaufnahme für „Rückgängig“ an und speichert verzögert lokal.
+
+   Drei Zusagen schützen den Bestand:
+   1. Was diese Programmversion nicht unverändert übernehmen kann – ein
+      beschädigter, teilweise unlesbarer oder neuerer Bestand –, wird nicht
+      überschrieben, bevor die Lehrkraft entschieden hat. Bis dahin ist der
+      Speicher „angehalten“ (hold): Es wird nichts geschrieben.
+   2. Geschrieben wird nur, was sich in diesem Fenster geändert hat, und nie
+      über etwas hinweg, das ein anderes Fenster inzwischen abgelegt hat.
+   3. Was dabei geschieht, erfährt die Oberfläche sofort: der Speicherstand
+      über das Ereignis „bao:storage“, besondere Vorfälle über „bao:incident“.
    ========================================================================== */
 (function (BAO) {
   'use strict';
@@ -2553,45 +2656,344 @@ body[data-projecting="true"] .toast-root { display: none; }
   var undoStack = [];
   var redoStack = [];
   var MAX_HISTORY = 40;
-  var storageState = 'ok';       // 'ok' | 'session' | 'error'
+
+  var storageState = 'ok';       // 'ok' | 'session' | 'error' | 'hold'
+  var storageKind = '';          // 'quota' | 'failed' | 'session' | Grund des Anhaltens
   var storageMessage = '';
   var lastSavedAt = '';
 
+  var lastRaw = null;            // der abgelegte Bestand als Text, wie dieses Fenster ihn zuletzt gelesen oder geschrieben hat
+  var dirty = false;             // Hier gibt es Änderungen, die noch nicht abgelegt sind.
+  var hold = null;               // { reason, raw, … } – solange gesetzt, wird nichts geschrieben
+  var replacing = false;         // replaceState läuft: Es meldet selbst, was aus der Sicherheitskopie wurde.
+
+  var SESSION_MESSAGE = 'Der Browser erlaubt keine lokale Speicherung. Die Daten bleiben nur für diese Sitzung erhalten – bitte exportieren.';
+
+  var HOLD_MESSAGES = {
+    corrupt: 'Der gespeicherte Bestand lässt sich nicht lesen. Bis zur Entscheidung wird nichts gespeichert.',
+    repaired: 'Der gespeicherte Bestand war teilweise beschädigt. Bis zur Entscheidung wird nichts gespeichert.',
+    newer: 'Der Bestand stammt aus einer neueren Programmversion. In diesem Fenster wird nichts gespeichert.',
+    conflict: 'Ein anderes Fenster hat den Bestand geändert. Bis zur Entscheidung wird hier nichts gespeichert.',
+    foreign: 'Der Bestand wurde in einem anderen Fenster geändert. Dieses Fenster speichert nichts mehr – bitte neu laden.'
+  };
+
   var persist = util.debounce(function () { persistNow(); }, 300);
 
-  function persistNow() {
-    if (!state) return;
-    state.meta.updatedAt = util.nowISO();
-    var result = storage.saveState(state);
-    // Speicher voll? Dann weicht zuerst die Sicherheitskopie eines früheren
-    // Imports – der laufende Bestand ist wichtiger als sie.
-    if (!result.ok && result.quota && storage.dropSafetyCopy()) result = storage.saveState(state);
-    if (result.ok) {
-      storageState = 'ok';
-      storageMessage = '';
-      lastSavedAt = util.nowISO();
-    } else if (!storage.isAvailable()) {
-      storageState = 'session';
-      storageMessage = 'Der Browser erlaubt keine lokale Speicherung. Die Daten bleiben nur für diese Sitzung erhalten – bitte exportieren.';
-    } else {
-      storageState = 'error';
-      storageMessage = result.quota
-        ? 'Der lokale Speicher ist voll. Bitte exportieren und nicht mehr benötigte Einträge archivieren.'
-        : 'Die Daten konnten nicht gespeichert werden.';
-    }
-    emitStorage();
-  }
+  /* --- Meldungen an die Oberfläche ---------------------------------------------- */
 
   function emitStorage() {
     document.dispatchEvent(new CustomEvent('bao:storage', {
-      detail: { state: storageState, message: storageMessage, savedAt: lastSavedAt }
+      detail: { state: storageState, kind: storageKind, message: storageMessage, savedAt: lastSavedAt }
     }));
+  }
+
+  /**
+   * Vorfälle, auf die die Oberfläche reagieren muss (ui/safeguard.js):
+   *   hold             – der Speicher wurde im laufenden Betrieb angehalten
+   *   safety-missing   – vor einem Ersetzen ließ sich keine Sicherheitskopie ablegen
+   *   safety-dropped   – die Sicherheitskopie musste dem laufenden Bestand weichen
+   *   original-unkept  – ein unveränderter Stand passte nicht als Kopie in den Speicher
+   */
+  function incident(kind, detail) {
+    document.dispatchEvent(new CustomEvent('bao:incident', {
+      detail: Object.assign({ kind: kind }, detail || {})
+    }));
+  }
+
+  function setStorage(name, kind, message) {
+    storageState = name;
+    storageKind = kind || '';
+    storageMessage = message || '';
   }
 
   function notify(meta) {
     listeners.forEach(function (fn) {
       try { fn(state, meta || {}); } catch (err) { console.error('Fehler in einem Zustandsbeobachter:', err); }
     });
+  }
+
+  /* --- Lesen ---------------------------------------------------------------------- */
+
+  /**
+   * Deutet einen abgelegten Bestand.
+   * problem: null       – unverändert brauchbar
+   *          'corrupt'  – nicht lesbar
+   *          'newer'    – aus einer neueren Programmversion
+   *          'repaired' – lesbar, aber erst nach Reparaturen (warnings)
+   */
+  function interpret(raw) {
+    var data;
+    try { data = JSON.parse(raw); }
+    catch (err) { return { problem: 'corrupt', error: err }; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return { problem: 'corrupt' };
+    try {
+      var version = data.schemaVersion;
+      var migrated = BAO.migrations.migrate(data);
+      var checked = schema.validateState(migrated.state);
+      if (!checked.state) return { problem: 'corrupt' };
+      if (migrated.error) return { problem: 'newer', state: checked.state, version: version, message: migrated.error };
+      return {
+        problem: checked.warnings.length ? 'repaired' : null,
+        state: checked.state, warnings: checked.warnings, applied: migrated.applied
+      };
+    } catch (err) {
+      return { problem: 'corrupt', error: err };
+    }
+  }
+
+  /* --- Anhalten ------------------------------------------------------------------- */
+
+  function beginHold(next, announce) {
+    hold = next;
+    setStorage('hold', next.reason, HOLD_MESSAGES[next.reason] || '');
+    emitStorage();
+    if (announce) incident('hold', { reason: next.reason });
+  }
+
+  /** Auskunft für die Oberfläche – ohne den Bestand selbst. */
+  function holdInfo() {
+    if (!hold) return null;
+    return {
+      reason: hold.reason,
+      problem: hold.problem || '',
+      version: hold.version,
+      warnings: (hold.warnings || []).slice(),
+      size: hold.raw ? hold.raw.length : 0,
+      unsaved: dirty
+    };
+  }
+
+  /** Der unveränderte Stand, um den es beim Anhalten geht (zum Herunterladen). */
+  function heldRaw() { return hold && hold.raw ? hold.raw : null; }
+
+  /**
+   * Schreibt den jetzigen Stand an die Stelle des angehaltenen und hebt
+   * diesen vorher unverändert auf (siehe storage.setAside).
+   * @returns {{raw: string|null, kept: boolean, key: string}}
+   */
+  function supersede() {
+    var held = hold;
+    var raw = storage.isAvailable() ? storage.readRaw() : null;
+    var copy = { raw: raw, kept: false, key: '' };
+    hold = null;
+    setStorage('ok', '', '');
+
+    if (raw !== null) {
+      var aside = storage.setAside(raw);
+      if (!aside.ok && held.reason === 'corrupt') {
+        // Unlesbar ist dieser Stand ohnehin: Er zieht um, statt verdoppelt zu werden.
+        storage.removeRaw();
+        aside = storage.setAside(raw);
+      }
+      copy.kept = aside.ok;
+      copy.key = aside.key;
+    }
+
+    lastRaw = storage.readRaw();           // null, wenn der alte Stand umgezogen ist
+    dirty = true;
+    persist.cancel();
+    persistNow();
+    if (storageKind === 'quota' && copy.kept && held.reason !== 'corrupt') {
+      // Kopie und neuer Stand passen nicht gemeinsam in den Speicher. Der
+      // neue Stand geht vor – die Oberfläche bietet den alten als Datei an.
+      storage.removeAside(copy.key);
+      copy.kept = false;
+      copy.key = '';
+      persistNow();
+    }
+    if (raw !== null && !copy.kept) incident('original-unkept', { raw: raw, reason: held.reason });
+    return copy;
+  }
+
+  /**
+   * Beendet das Anhalten mit einer Entscheidung.
+   *   'corrupt'  – „neu beginnen“: Der frische Bestand wird abgelegt.
+   *   'repaired' – der reparierte Bestand wird abgelegt.
+   *   'conflict' – choice: 'merge' (beide Stände), 'theirs' (der des anderen
+   *                Fensters) oder 'mine' (der dieses Fensters).
+   * 'newer' und 'foreign' enden nur durch Neuladen oder durch replaceState.
+   * @returns {object|null} Auskunft über das Ergebnis; null, wenn nichts geschah.
+   */
+  function resolveHold(choice) {
+    if (!hold) return null;
+    var held = hold;
+
+    if (held.reason === 'corrupt' || held.reason === 'repaired') {
+      var copy = supersede();
+      return { reason: held.reason, kept: copy.kept };
+    }
+
+    if (held.reason !== 'conflict') return null;
+
+    // Hat sich seit der Rückfrage wieder etwas getan, gilt der neueste Stand.
+    var stored = storage.readRaw();
+    if (stored !== held.raw) {
+      lastRaw = stored;
+      if (!refreshConflict(stored)) return null;
+    }
+
+    if (choice === 'theirs' && held.incoming) {
+      hold = null;
+      adopt(held.incoming, held.raw);
+      return { reason: 'conflict', choice: 'theirs' };
+    }
+
+    var merged = choice === 'merge' && held.incoming;
+    if (merged) {
+      // Grundlage ist dieses Fenster; aus dem anderen kommt hinzu, was hier
+      // fehlt oder dort jünger ist (dieselben Regeln wie beim Einlesen).
+      state = BAO.backup.merge(state, held.incoming).state;
+      undoStack.length = 0;
+      redoStack.length = 0;
+    }
+    hold = null;
+    setStorage('ok', '', '');
+    lastRaw = held.raw;
+    dirty = true;
+    persist.cancel();
+    persistNow();
+    if (merged) notify({ reason: 'external', merged: true });
+    return { reason: 'conflict', choice: merged ? 'merge' : 'mine' };
+  }
+
+  /* --- Schreiben -------------------------------------------------------------------- */
+
+  function persistNow() {
+    if (!state) return;
+    if (hold) { emitStorage(); return; }
+
+    // Steht im Speicher etwas anderes als das, was dieses Fenster zuletzt
+    // gelesen oder geschrieben hat, war ein anderes Fenster am Werk.
+    if (storage.isAvailable()) {
+      var stored = storage.readRaw();
+      if (stored !== lastRaw) {
+        externalChange(stored);
+        if (hold || !dirty) return;
+      }
+    }
+
+    state.meta.updatedAt = util.nowISO();
+    var raw = JSON.stringify(state);
+    var result = storage.writeRaw(raw);
+    // Speicher voll? Dann weicht zuerst die Sicherheitskopie eines früheren
+    // Imports – der laufende Bestand ist wichtiger als sie.
+    if (!result.ok && result.quota && storage.dropSafetyCopy()) {
+      result = storage.writeRaw(raw);
+      if (result.ok && !replacing) incident('safety-dropped');
+    }
+    if (result.ok) {
+      lastRaw = raw;
+      dirty = false;
+      setStorage('ok', '', '');
+      lastSavedAt = util.nowISO();
+    } else if (!storage.isAvailable()) {
+      lastRaw = raw;
+      dirty = false;
+      setStorage('session', 'session', SESSION_MESSAGE);
+    } else if (result.quota) {
+      setStorage('error', 'quota', 'Der lokale Speicher ist voll. Bitte exportieren und nicht mehr benötigte Einträge archivieren.');
+    } else {
+      setStorage('error', 'failed', 'Die Daten konnten nicht gespeichert werden.');
+    }
+    emitStorage();
+  }
+
+  /** Legt ab, was in diesem Fenster noch offen ist – und nur das. */
+  function flush() {
+    if (!dirty) return;
+    persist.cancel();
+    persistNow();
+  }
+
+  /* --- Ein zweites Fenster ------------------------------------------------------------
+     Alle Fenster derselben Herkunft teilen sich einen Speicher. Schriebe
+     jedes einfach seinen Stand, überschriebe das zuletzt benutzte, was im
+     anderen entstanden ist. Deshalb:
+       – Hat dieses Fenster nichts Offenes, übernimmt es den neuen Stand.
+       – Hat es selbst Ungespeichertes, wird nichts überschrieben: Der
+         Speicher hält an und die Oberfläche fragt, welcher Stand gilt.
+       – Kann es den neuen Stand nicht lesen (neuere Programmversion), hält
+         es ebenfalls an. */
+
+  function checkExternal() {
+    if (!state || !storage.isAvailable()) return;
+    var stored = storage.readRaw();
+    if (stored !== lastRaw) externalChange(stored);
+  }
+
+  /**
+   * Die Rückfrage „zwei Fenster“ ist offen und das andere Fenster hat weiter
+   * gespeichert: Zur Wahl steht ab jetzt sein neuester Stand.
+   * @returns {boolean} false, wenn sich dieser Stand nicht mehr übernehmen lässt
+   */
+  function refreshConflict(stored) {
+    var again = stored === null ? null : interpret(stored);
+    if (again && again.problem) {
+      beginHold({ reason: 'foreign', raw: stored, problem: again.problem, version: again.version }, true);
+      return false;
+    }
+    hold.raw = stored;
+    hold.incoming = again ? again.state : null;
+    return true;
+  }
+
+  function externalChange(stored) {
+    // Von jetzt an ist dieser Stand bekannt: Derselbe Unterschied wird nicht
+    // noch einmal gemeldet, wenn das Fenster das nächste Mal nachsieht.
+    lastRaw = stored;
+    if (hold) {
+      // Nur lesend geöffnet: Was im neueren Programm weiter geschieht, ist
+      // zu erwarten.
+      if (hold.reason === 'newer' || hold.reason === 'foreign') { hold.raw = stored; return; }
+      if (hold.reason === 'conflict') { refreshConflict(stored); return; }
+      // Die Rückfragen vom Start (beschädigt, repariert) gelten dem Stand,
+      // der beim Start im Speicher lag. Den gibt es so nicht mehr.
+      beginHold({ reason: 'foreign', raw: stored, problem: 'changed' }, true);
+      return;
+    }
+    if (stored === null) {
+      // Der Bestand wurde entfernt (Browserdaten geleert). Zu übernehmen gibt
+      // es nichts – dieses Fenster legt seinen Stand bei nächster Gelegenheit
+      // wieder ab.
+      dirty = true;
+      return;
+    }
+    var incoming = interpret(stored);
+    if (incoming.problem) {
+      beginHold({ reason: 'foreign', raw: stored, problem: incoming.problem, version: incoming.version }, true);
+      return;
+    }
+    if (dirty) {
+      beginHold({ reason: 'conflict', raw: stored, incoming: incoming.state }, true);
+      return;
+    }
+    adopt(incoming.state, stored);
+  }
+
+  function hasId(list, id) {
+    return (list || []).some(function (item) { return item.id === id; });
+  }
+
+  /** Übernimmt den Stand, den ein anderes Fenster abgelegt hat. */
+  function adopt(next, raw) {
+    // Fach und Lerngruppe sind Sache des Fensters: Wer hier an der 9b
+    // arbeitet, bleibt dort, auch wenn nebenan die 10a gewählt wird.
+    var own = (state && state.ui) || {};
+    if (own.subjectId && hasId(next.subjects, own.subjectId)) next.ui.subjectId = own.subjectId;
+    if (own.groupId && hasId(next.groups, own.groupId)) next.ui.groupId = own.groupId;
+
+    state = next;
+    lastRaw = raw;
+    dirty = false;
+    // Die Momentaufnahmen stammen aus dem alten Stand. Ein „Rückgängig“
+    // würde mit ihnen überschreiben, was im anderen Fenster entstanden ist.
+    undoStack.length = 0;
+    redoStack.length = 0;
+    persist.cancel();
+    setStorage('ok', '', '');
+    lastSavedAt = (state.meta && state.meta.updatedAt) || util.nowISO();
+    emitStorage();
+    notify({ reason: 'external' });
   }
 
   /**
@@ -2614,48 +3016,71 @@ body[data-projecting="true"] .toast-root { display: none; }
 
   /* --- Initialisierung ---------------------------------------------------- */
 
+  function freshState(options) {
+    var fresh = schema.emptyState();
+    if (options.seed !== false && BAO.seed) BAO.seed.fill(fresh);
+    return fresh;
+  }
+
   function init(options) {
     options = options || {};
-    var loaded = storage.loadState();
+    var raw = storage.readRaw();
+    var found = raw ? interpret(raw) : null;
     var startedFresh = false;
+    lastRaw = raw;
 
-    if (loaded) {
-      try {
-        var migrated = BAO.migrations.migrate(loaded);
-        if (migrated.error) {
-          console.warn(migrated.error);
-          storageState = 'error';
-          storageMessage = migrated.error;
-        }
-        var checked = schema.validateState(migrated.state);
-        state = checked.state;
-        if (checked.warnings.length) console.warn('Daten repariert:', checked.warnings);
-      } catch (err) {
-        console.error('Der gespeicherte Bestand konnte nicht gelesen werden:', err);
-        storage.saveSafetyCopy(loaded);
-        state = schema.emptyState();
-        startedFresh = true;
-        storageState = 'error';
-        storageMessage = 'Der gespeicherte Bestand war beschädigt. Eine Sicherungskopie liegt im Bereich „Daten“.';
-      }
-    } else {
-      state = schema.emptyState();
+    if (!found) {
+      state = freshState(options);
       startedFresh = true;
-      if (options.seed !== false && BAO.seed) BAO.seed.fill(state);
+    } else if (found.problem === 'corrupt') {
+      // Nichts davon ist benutzbar. Die App zeigt einen frischen Bestand,
+      // legt ihn aber nicht ab, bevor entschieden ist, was mit dem alten wird.
+      console.warn('Der gespeicherte Bestand konnte nicht gelesen werden:', found.error || '');
+      state = freshState(options);
+      startedFresh = true;
+      hold = { reason: 'corrupt', raw: raw };
+    } else {
+      state = found.state;
+      if (found.problem === 'newer') {
+        console.warn(found.message);
+        hold = { reason: 'newer', raw: raw, version: found.version };
+      } else if (found.problem === 'repaired') {
+        console.warn('Daten repariert:', found.warnings);
+        hold = { reason: 'repaired', raw: raw, warnings: found.warnings };
+      }
     }
 
-    state.meta.appVersion = schema.APP_VERSION;
+    // Ein neuerer Bestand bleibt, wie er ist – auch sein Versionsvermerk.
+    if (!hold || hold.reason !== 'newer') state.meta.appVersion = schema.APP_VERSION;
     trackBackupFields(state, startedFresh);
-    if (!storage.isAvailable()) {
-      storageState = 'session';
-      storageMessage = 'Der Browser erlaubt keine lokale Speicherung. Die Daten bleiben nur für diese Sitzung erhalten – bitte exportieren.';
-    }
-    persistNow();
 
-    window.addEventListener('beforeunload', function () { persist.cancel(); persistNow(); });
+    if (hold) {
+      setStorage('hold', hold.reason, HOLD_MESSAGES[hold.reason]);
+    } else if (!storage.isAvailable()) {
+      setStorage('session', 'session', SESSION_MESSAGE);
+    } else if (raw !== null && JSON.stringify(state) === raw) {
+      // Nichts hat sich geändert: kein Grund zu schreiben. Ein zweites
+      // Fenster, das nur geöffnet wird, lässt das erste damit in Ruhe.
+      lastSavedAt = state.meta.updatedAt || '';
+    } else {
+      dirty = true;
+      persistNow();
+    }
+
+    window.addEventListener('beforeunload', flush);
+    window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', function () {
-      if (document.visibilityState === 'hidden') { persist.cancel(); persistNow(); }
+      if (document.visibilityState === 'hidden') flush(); else checkExternal();
     });
+    window.addEventListener('storage', function (event) {
+      // key === null: Der ganze Speicher wurde geleert.
+      if (event.key !== null && event.key !== storage.KEY) return;
+      checkExternal();
+    });
+    // Falls ein Ereignis ausbleibt (ein ruhender Tab), holt es der nächste
+    // Blick in dieses Fenster nach.
+    window.addEventListener('focus', checkExternal);
+    window.addEventListener('pageshow', checkExternal);
 
     notify({ reason: 'init', startedFresh: startedFresh });
     return state;
@@ -2699,6 +3124,7 @@ body[data-projecting="true"] .toast-root { display: none; }
       redoStack.length = 0;
     }
 
+    dirty = true;
     persist();
     notify({ reason: 'commit', label: label, undoable: undoable, payload: options.payload });
     return result === undefined ? true : result;
@@ -2707,16 +3133,36 @@ body[data-projecting="true"] .toast-root { display: none; }
   /** Ersetzt den gesamten Bestand (Import, Wiederherstellung). */
   function replaceState(nextState, label) {
     var before = JSON.stringify(state);
-    storage.saveSafetyCopy(JSON.parse(before));
-    state = nextState;
-    // Ein eingelesener oder neu angelegter Bestand bringt seinen eigenen
-    // Sicherungsstand mit; fehlt er, gilt: nichts Ungesichertes.
-    trackBackupFields(state, true);
-    undoStack.push({ label: label || 'Bestand ersetzt', snapshot: before, at: util.nowISO() });
-    if (undoStack.length > MAX_HISTORY) undoStack.shift();
-    redoStack.length = 0;
-    persist.cancel();
-    persistNow();
+    var held = hold;
+    var safety = null;
+    replacing = true;
+    try {
+      // Ein angehaltener Stand wandert unverändert beiseite (supersede);
+      // sonst sichert eine Sicherheitskopie, was bisher galt.
+      if (!held) safety = storage.saveSafetyCopy(JSON.parse(before));
+      state = nextState;
+      // Ein eingelesener oder neu angelegter Bestand bringt seinen eigenen
+      // Sicherungsstand mit; fehlt er, gilt: nichts Ungesichertes.
+      trackBackupFields(state, true);
+      undoStack.push({ label: label || 'Bestand ersetzt', snapshot: before, at: util.nowISO() });
+      if (undoStack.length > MAX_HISTORY) undoStack.shift();
+      redoStack.length = 0;
+      dirty = true;
+      if (held) {
+        supersede();
+      } else {
+        persist.cancel();
+        persistNow();
+      }
+    } finally {
+      replacing = false;
+    }
+    // Die zugesagte Sicherheitskopie gibt es nur, wenn sie wirklich im
+    // Speicher liegt – sie kann am Platz gescheitert oder beim Ablegen des
+    // neuen Bestands wieder gewichen sein. Dann springt eine Datei ein.
+    if (!held && storage.isAvailable() && !(safety && safety.ok && storage.hasSafetyCopy())) {
+      incident('safety-missing', { snapshot: before, label: label || '' });
+    }
     notify({ reason: 'replace', label: label });
   }
 
@@ -2742,6 +3188,7 @@ body[data-projecting="true"] .toast-root { display: none; }
     redoStack.push({ label: entry.label, snapshot: JSON.stringify(state), at: util.nowISO() });
     state = JSON.parse(entry.snapshot);
     keepBackupTrack(previousMeta);
+    dirty = true;
     persist.cancel();
     persistNow();
     notify({ reason: 'undo', label: entry.label });
@@ -2755,6 +3202,7 @@ body[data-projecting="true"] .toast-root { display: none; }
     undoStack.push({ label: entry.label, snapshot: JSON.stringify(state), at: util.nowISO() });
     state = JSON.parse(entry.snapshot);
     keepBackupTrack(previousMeta);
+    dirty = true;
     persist.cancel();
     persistNow();
     notify({ reason: 'redo', label: entry.label });
@@ -2764,11 +3212,13 @@ body[data-projecting="true"] .toast-root { display: none; }
   function storageInfo() {
     return {
       state: storageState,
+      kind: storageKind,
       message: storageMessage,
       savedAt: lastSavedAt,
       bytes: storage.approximateSize(),
       usage: storage.usage(),
-      available: storage.isAvailable()
+      available: storage.isAvailable(),
+      unsaved: dirty
     };
   }
 
@@ -2783,8 +3233,12 @@ body[data-projecting="true"] .toast-root { display: none; }
     canUndo: canUndo,
     canRedo: canRedo,
     lastUndoLabel: lastUndoLabel,
-    flush: function () { persist.cancel(); persistNow(); },
-    storageInfo: storageInfo
+    flush: flush,
+    storageInfo: storageInfo,
+    hold: holdInfo,
+    heldRaw: heldRaw,
+    resolveHold: resolveHold,
+    checkExternal: checkExternal
   };
 })(window.BAO = window.BAO || {});
 
@@ -4726,6 +5180,10 @@ body[data-projecting="true"] .toast-root { display: none; }
    Entscheidungen. Tastaturbedienung inklusive: Esc schließt, Enter in einem
    einzeiligen Feld bestätigt, Strg + Enter bestätigt von überall, der
    Tabulator bleibt im Dialog.
+
+   Wer in einem Dialog schon etwas eingetragen hat, verliert es nicht durch
+   ein versehentliches Esc oder einen Klick daneben: Der Dialog fragt erst
+   nach. Ein zweites Esc oder „Verwerfen“ schließt ihn dann wirklich.
    ========================================================================== */
 (function (BAO) {
   'use strict';
@@ -4767,11 +5225,26 @@ body[data-projecting="true"] .toast-root { display: none; }
       .filter(function (el) { return el.offsetParent !== null || el === document.activeElement; });
   }
 
+  /* Felder, in denen Tipparbeit steckt. Suchfelder zählen nicht: Was dort
+     steht, filtert nur eine Liste und ist mit dem Dialog ohnehin erledigt. */
+  var WORK_TYPES = ['text', 'number', 'email', 'url', 'tel', 'password'];
+
+  function holdsTypedWork(node) {
+    if (!node || !node.tagName) return false;
+    if (node.isContentEditable || node.tagName === 'TEXTAREA') return true;
+    if (node.tagName !== 'INPUT') return false;
+    return WORK_TYPES.indexOf((node.getAttribute('type') || 'text').toLowerCase()) >= 0;
+  }
+
+  /** Ist gerade irgendein Dialog offen? Dann gehört ihm die Tastatur. */
+  function isOpen() { return openStack.length > 0; }
+
   /**
-   * open({ title, subtitle, body, actions, width, initialFocus, dismissable })
+   * open({ title, subtitle, body, actions, width, initialFocus, dismissable, guard })
    * actions: [{ label, value, kind: 'primary'|'danger'|'ghost', shortcut: 'enter' }]
    * Rückgabe: Promise mit dem Wert der gewählten Aktion (null bei Abbruch).
    * Ein Aktions-Handler kann false liefern, um den Dialog offen zu halten.
+   * guard: false schaltet die Rückfrage vor dem Verwerfen von Eingaben ab.
    */
   function open(config) {
     config = config || {};
@@ -4834,6 +5307,57 @@ body[data-projecting="true"] .toast-root { display: none; }
         resolve(value);
       }
 
+      /* --- Eingaben vor dem Verwerfen schützen ------------------------------ */
+
+      var touched = false;        // In einem Feld wurde getippt.
+      var guardNode = null;       // die eingeblendete Rückfrage
+      var guardFocus = null;      // wohin der Fokus nach „Weiter bearbeiten“ zurückgeht
+
+      function hideGuard(refocus) {
+        if (!guardNode) return;
+        if (guardNode.parentNode) guardNode.parentNode.removeChild(guardNode);
+        guardNode = null;
+        if (refocus && guardFocus && guardFocus.isConnected && guardFocus.focus) {
+          try { guardFocus.focus(); } catch (err) { /* Fokusziel verschwunden */ }
+        }
+        guardFocus = null;
+      }
+
+      function showGuard() {
+        if (guardNode) return;
+        guardFocus = dialog.contains(document.activeElement) ? document.activeElement : null;
+        guardNode = h('div.modal__guard', { role: 'alert' },
+          h('span.modal__guard-text', {},
+            h('strong', { text: 'Eingaben verwerfen? ' }),
+            'Noch einmal Esc schließt den Dialog, ohne zu speichern.'),
+          h('button.btn.btn--sm', {
+            type: 'button', text: 'Weiter bearbeiten', dataset: { guard: 'keep' },
+            onclick: function () { hideGuard(true); }
+          }),
+          h('button.btn.btn--sm.btn--danger', {
+            type: 'button', text: 'Verwerfen', dataset: { guard: 'discard' },
+            onclick: function () { finish(null); }
+          })
+        );
+        dialog.insertBefore(guardNode, foot);
+      }
+
+      /** Esc oder ein Klick neben den Dialog. Mit Eingaben wird erst nachgefragt. */
+      function dismiss(byKeyboard) {
+        if (config.dismissable === false) return;
+        if (!touched || config.guard === false) { finish(null); return; }
+        // Das zweite Esc meint es ernst. Ein zweiter Klick daneben nicht:
+        // Ein Doppelklick ist schneller passiert als gedacht.
+        if (guardNode && byKeyboard) { finish(null); return; }
+        showGuard();
+      }
+
+      body.addEventListener('input', function (event) {
+        if (holdsTypedWork(event.target)) touched = true;
+        // Wer weiterschreibt, hat sich entschieden.
+        hideGuard(false);
+      });
+
       function choose(action) {
         if (action.onSelect) {
           var outcome = action.onSelect(api);
@@ -4854,8 +5378,7 @@ body[data-projecting="true"] .toast-root { display: none; }
           event.preventDefault();
           event.stopPropagation();
           if (consumeEscape()) return;
-          if (config.dismissable === false) return;
-          finish(null);
+          dismiss(true);
           return;
         }
         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -4893,7 +5416,7 @@ body[data-projecting="true"] .toast-root { display: none; }
       });
 
       backdrop.addEventListener('mousedown', function (event) {
-        if (event.target === backdrop && config.dismissable !== false) finish(null);
+        if (event.target === backdrop) dismiss(false);
       });
 
       openStack.push(api);
@@ -4932,6 +5455,8 @@ body[data-projecting="true"] .toast-root { display: none; }
       title: config.title || 'Eingabe',
       subtitle: config.subtitle,
       width: '460px',
+      // Ein einzelnes kurzes Feld ist schneller neu getippt als bestätigt.
+      guard: false,
       body: h('div.field', {}, config.label ? h('label', { text: config.label }) : null, input),
       actions: [
         { label: 'Abbrechen', value: null, kind: 'ghost' },
@@ -4947,7 +5472,10 @@ body[data-projecting="true"] .toast-root { display: none; }
     });
   }
 
-  BAO.modal = { open: open, confirm: confirm, prompt: prompt, onEscape: onEscape, consumeEscape: consumeEscape };
+  BAO.modal = {
+    open: open, confirm: confirm, prompt: prompt, isOpen: isOpen,
+    onEscape: onEscape, consumeEscape: consumeEscape
+  };
 })(window.BAO = window.BAO || {});
 
   </script>
@@ -6296,6 +6824,538 @@ body[data-projecting="true"] .toast-root { display: none; }
     copyToGroup: copyToGroup,
     copyButton: copyButton,
     sampleNote: sampleNote
+  };
+})(window.BAO = window.BAO || {});
+
+  </script>
+  <script>
+/* js/ui/safeguard.js */
+/* ==========================================================================
+   Schutz des Bestands
+   Hier steht alles, was die Lehrkraft erfahren muss, bevor Daten verloren
+   gehen könnten – und was sie dann tun kann:
+
+     – die bleibende Meldung, wenn nicht gespeichert wird (voller Speicher,
+       angehaltener Speicher). Sie bleibt stehen, bis es wieder klappt, und
+       ist auch im Vollbild des Whiteboards zu sehen.
+     – die Rückfragen, wenn der abgelegte Bestand beschädigt, teilweise
+       unlesbar oder aus einer neueren Programmversion ist, und wenn ein
+       zweites Fenster dazwischengeschrieben hat.
+     – die Datei, die einspringt, wenn für eine zugesagte Kopie im
+       Browserspeicher kein Platz ist.
+
+   Der Speicher selbst (core/store.js) kennt keine Oberfläche; er meldet
+   über „bao:storage“ und „bao:incident“, was geschehen ist.
+   ========================================================================== */
+(function (BAO) {
+  'use strict';
+
+  var util = BAO.util;
+  var h = util.h;
+
+  /* --- Dateien ---------------------------------------------------------------------- */
+
+  function fileStamp() {
+    var d = new Date();
+    function two(n) { return String(n).padStart(2, '0'); }
+    return d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate())
+      + '_' + two(d.getHours()) + two(d.getMinutes());
+  }
+
+  function isReadable(raw) {
+    try {
+      var data = JSON.parse(raw);
+      return !!data && typeof data === 'object' && !Array.isArray(data);
+    } catch (err) { return false; }
+  }
+
+  /**
+   * Lädt einen abgelegten Stand unverändert herunter. Ein lesbarer Stand ist
+   * eine gewöhnliche .json-Datei und lässt sich unter „Daten“ wieder
+   * einlesen; ein unlesbarer bekommt die Endung .txt, damit ihn niemand für
+   * eine Sicherungsdatei hält.
+   */
+  function saveRawAsFile(raw, word) {
+    var readable = isReadable(raw);
+    var name = 'boite-a-oublis_' + (word || (readable ? 'unveraendert' : 'beschaedigt')) + '_' + fileStamp()
+      + (readable ? '.json' : '.txt');
+    util.downloadText(name, raw, readable ? 'application/json' : 'text/plain');
+    return name;
+  }
+
+  function sizeLabel(chars) {
+    if (chars >= 1024 * 1024) return (Math.round(chars / (1024 * 1024) * 10) / 10).toLocaleString('de-DE') + ' Mio. Zeichen';
+    return Math.max(1, Math.round(chars / 1024)).toLocaleString('de-DE') + ' Tsd. Zeichen';
+  }
+
+  /* --- Bleibende Meldung ---------------------------------------------------------------- */
+
+  var SNOOZE_MS = 3 * 60 * 1000;
+  var alarm = { node: null, key: '', shown: '', snoozedKey: '', snoozedUntil: 0, note: '' };
+
+  /* Im Vollbild sieht man nur, was im Vollbild-Element liegt – und auf dem
+     Whiteboard wird dort eine ganze Stunde geschrieben. Auf die Leinwand der
+     Projektion gehört die Meldung dagegen nicht: Dort bleibt sie im Rahmen
+     der App und ist nach dem Vollbild wieder da. */
+  function alarmHost() {
+    var full = document.fullscreenElement;
+    if (full && full !== document.documentElement && !(full.classList && full.classList.contains('stage-overlay'))) return full;
+    return document.getElementById('alarm-slot') || document.body;
+  }
+
+  function placeAlarm() {
+    if (!alarm.node) return;
+    var host = alarmHost();
+    if (alarm.node.parentNode !== host) host.appendChild(alarm.node);
+  }
+
+  function removeAlarm() {
+    if (alarm.node && alarm.node.parentNode) alarm.node.parentNode.removeChild(alarm.node);
+    alarm.node = null;
+    alarm.key = '';
+    alarm.shown = '';
+    alarm.note = '';
+  }
+
+  function backupFromAlarm() {
+    BAO.app.backupNow();
+    alarm.note = 'Sicherungsdatei erstellt um ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr.';
+    renderAlarm(BAO.store.storageInfo());
+  }
+
+  function describeAlarm(info) {
+    if (!info) return null;
+    if (info.state === 'error') {
+      var full = info.kind === 'quota';
+      return {
+        key: 'error:' + info.kind,
+        strong: full ? 'Der Speicher des Browsers ist voll.' : 'Der Browser konnte nicht speichern.',
+        text: ' Was du jetzt änderst, ist nicht gespeichert und geht beim Schließen verloren.',
+        actions: [
+          { label: 'Sicherungsdatei erstellen', primary: true, run: backupFromAlarm },
+          full ? { label: 'Platz schaffen', run: function () { BAO.app.go('daten'); } } : null
+        ]
+      };
+    }
+    if (info.state === 'hold') {
+      // Solange die Rückfrage offen vor einem steht, sagt sie alles selbst.
+      if (holdDialog) return null;
+      var reasons = {
+        corrupt: 'Der gespeicherte Bestand lässt sich nicht lesen.',
+        repaired: 'Der gespeicherte Bestand war teilweise beschädigt.',
+        newer: 'Der Bestand stammt aus einer neueren Programmversion.',
+        conflict: 'Ein anderes Fenster hat den Bestand geändert.',
+        foreign: 'Der Bestand wurde in einem anderen Fenster geändert.'
+      };
+      return {
+        key: 'hold:' + info.kind,
+        strong: 'In diesem Fenster wird nichts gespeichert.',
+        text: ' ' + (reasons[info.kind] || ''),
+        actions: [{ label: 'Einzelheiten', primary: true, run: showHoldDialog }]
+      };
+    }
+    return null;
+  }
+
+  function renderAlarm(info) {
+    var spec = describeAlarm(info);
+    if (!spec) { removeAlarm(); return; }
+    if (alarm.snoozedKey === spec.key && Date.now() < alarm.snoozedUntil) { removeAlarm(); return; }
+    if (alarm.key !== spec.key) alarm.note = '';
+    // Jeder Speicherversuch meldet sich erneut. Steht die Meldung schon so
+    // da, bleibt sie stehen – samt Fokus auf ihren Schaltflächen.
+    var shown = spec.key + '|' + alarm.note;
+    if (alarm.node && alarm.shown === shown) { placeAlarm(); return; }
+    alarm.shown = shown;
+
+    var node = h('div.alarm', { role: 'alert', dataset: { alarm: spec.key } },
+      h('span.alarm__text', {},
+        h('strong', { text: spec.strong }), spec.text,
+        alarm.note ? h('span.alarm__note', { text: ' ' + alarm.note }) : null),
+      h('span.alarm__actions', {},
+        spec.actions.filter(Boolean).map(function (action) {
+          return h('button.btn.btn--sm' + (action.primary ? '.btn--primary' : ''), {
+            type: 'button', text: action.label, onclick: action.run
+          });
+        }),
+        h('button.btn.btn--sm.btn--icon', {
+          type: 'button', text: '×', 'aria-label': 'Meldung für einige Minuten ausblenden',
+          title: 'Für einige Minuten ausblenden',
+          onclick: function () {
+            alarm.snoozedKey = spec.key;
+            alarm.snoozedUntil = Date.now() + SNOOZE_MS;
+            removeAlarm();
+          }
+        })
+      )
+    );
+    if (alarm.node && alarm.node.parentNode) alarm.node.parentNode.replaceChild(node, alarm.node);
+    alarm.node = node;
+    alarm.key = spec.key;
+    placeAlarm();
+  }
+
+  /* --- Rückfragen zum angehaltenen Speicher ------------------------------------------------ */
+
+  var holdDialog = null;          // { reason, close } – die gerade offene Rückfrage
+
+  function closeHoldDialog() {
+    if (!holdDialog) return;
+    var open = holdDialog;
+    holdDialog = null;
+    open.close(null);
+  }
+
+  /* Eine Rückfrage, die niemand sieht, hilft nicht: Dialoge liegen außerhalb
+     des Vollbild-Elements. */
+  function leaveFullscreen() {
+    if (!document.fullscreenElement || !document.exitFullscreen) return;
+    try {
+      var promise = document.exitFullscreen();
+      if (promise && promise.catch) promise.catch(function () { /* egal */ });
+    } catch (err) { /* egal */ }
+  }
+
+  function openHoldDialog(reason, config) {
+    var body = config.body;
+    config.dismissable = false;
+    config.guard = false;
+    config.body = function (api) {
+      holdDialog = { reason: reason, close: api.close };
+      return typeof body === 'function' ? body(api) : body;
+    };
+    var closed = BAO.modal.open(config).then(function (value) {
+      if (holdDialog && holdDialog.reason === reason) holdDialog = null;
+      renderAlarm(BAO.store.storageInfo());
+      return value;
+    });
+    renderAlarm(BAO.store.storageInfo());
+    return closed;
+  }
+
+  function downloadHeld(word) {
+    var raw = BAO.store.heldRaw();
+    if (!raw) return;
+    var name = saveRawAsFile(raw, word);
+    BAO.toast.ok('Gesichert als ' + name + ' – die Datei liegt im Download-Ordner.', { timeout: 7000 });
+  }
+
+  function afterResolve() {
+    renderAlarm(BAO.store.storageInfo());
+    BAO.app.scheduleRender();
+  }
+
+  /* Der abgelegte Bestand ist nicht lesbar. */
+  function corruptDialog(info) {
+    openHoldDialog('corrupt', {
+      title: 'Der gespeicherte Bestand lässt sich nicht lesen',
+      subtitle: 'Es wurde nichts überschrieben und nichts gelöscht.',
+      width: '620px',
+      body: h('div.stack', {},
+        h('p', {
+          text: 'Die Daten dieser App im Speicher des Browsers sind beschädigt (' + sizeLabel(info.size) + '). '
+            + 'Du siehst deshalb gerade einen frischen Bestand mit den Beispieldaten. Abgelegt wird er erst, '
+            + 'wenn du entschieden hast, wie es weitergeht.'
+        }),
+        h('div.note', {},
+          h('strong', { text: 'Am sichersten: ' }),
+          'eine Sicherungsdatei einlesen. Sie tritt vollständig an die Stelle des beschädigten Bestands.'),
+        h('p.hint', {
+          text: 'Die beschädigten Daten gehen in keinem Fall verloren: Sie werden unter „Daten“ beiseitegelegt '
+            + 'und lassen sich schon jetzt als Datei sichern.'
+        })
+      ),
+      actions: [
+        {
+          label: 'Beschädigte Daten als Datei sichern', kind: 'ghost',
+          onSelect: function () { downloadHeld('beschaedigt'); return false; }
+        },
+        {
+          label: 'Neu beginnen',
+          onSelect: function () {
+            var result = BAO.store.resolveHold();
+            afterResolve();
+            if (result && result.kept) {
+              BAO.toast.ok('Neu begonnen. Die beschädigten Daten liegen unter „Daten“ bei den beiseitegelegten Ständen.',
+                { timeout: 9000 });
+            }
+            return true;
+          }
+        },
+        {
+          label: 'Sicherungsdatei einlesen', kind: 'primary',
+          onSelect: function (api) {
+            // Der Dialog bleibt stehen, bis wirklich eine Datei eingelesen ist –
+            // wer die Dateiauswahl abbricht, steht nicht ohne Rückfrage da.
+            util.pickFile('application/json,.json').then(function (file) {
+              if (!file) return false;
+              return BAO.views.data.restoreBackupFile(file);
+            }).then(function (restored) {
+              if (!restored) return;
+              api.close('restored');
+              afterResolve();
+            });
+            return false;
+          }
+        }
+      ]
+    });
+  }
+
+  /* Der abgelegte Bestand war lesbar, aber nur nach Reparaturen. */
+  function repairedDialog(info) {
+    var shown = info.warnings.slice(0, 8);
+    var more = info.warnings.length - shown.length;
+    openHoldDialog('repaired', {
+      title: 'Der gespeicherte Bestand war teilweise beschädigt',
+      subtitle: 'Noch ist nichts überschrieben.',
+      width: '620px',
+      body: h('div.stack', {},
+        h('p', { text: 'Beim Laden musste die App Teile des Bestands reparieren:' }),
+        h('div.note.note--warn', {},
+          h('ul', {}, shown.map(function (warning) { return h('li', { text: warning }); }),
+            more > 0 ? h('li', { text: '… und ' + more + ' weitere ' + util.plural(more, 'Reparatur', 'Reparaturen') + '.' }) : null)),
+        h('p', {
+          text: 'Du siehst jetzt den reparierten Bestand. Fehlt darin etwas, hilft der unveränderte Stand: '
+            + 'Er wird beim Weiterarbeiten unter „Daten“ beiseitegelegt und lässt sich schon jetzt als Datei sichern. '
+            + 'Eine ältere Sicherungsdatei kannst du danach unter „Daten“ einlesen.'
+        })
+      ),
+      actions: [
+        {
+          label: 'Unveränderten Stand als Datei sichern', kind: 'ghost',
+          onSelect: function () { downloadHeld('unveraendert'); return false; }
+        },
+        { label: 'Erst ansehen', value: 'later' },
+        {
+          label: 'Mit dem reparierten Bestand weiterarbeiten', kind: 'primary',
+          onSelect: function () {
+            var result = BAO.store.resolveHold();
+            afterResolve();
+            if (result && result.kept) {
+              BAO.toast.ok('Der reparierte Bestand ist gespeichert. Der unveränderte Stand liegt unter „Daten“ '
+                + 'bei den beiseitegelegten Ständen.', { timeout: 9000 });
+            }
+            return true;
+          }
+        }
+      ]
+    });
+  }
+
+  /* Der abgelegte Bestand stammt aus einer neueren Programmversion. */
+  function newerDialog(info) {
+    openHoldDialog('newer', {
+      title: 'Dieser Bestand stammt aus einer neueren Programmversion',
+      subtitle: 'Der Bestand hat die Datenversion ' + info.version + '. Diese Programmdatei (Version '
+        + BAO.schema.APP_VERSION + ') kennt nur Datenversion ' + BAO.schema.SCHEMA_VERSION + '.',
+      width: '620px',
+      body: h('div.stack', {},
+        h('p', {
+          text: 'Damit nichts verloren geht, speichert dieses Fenster nichts. Du kannst alles ansehen und '
+            + 'projizieren. Änderungen gelten aber nur, bis das Fenster geschlossen wird.'
+        }),
+        h('div.note', {},
+          h('strong', { text: 'So geht es weiter: ' }),
+          'die neuere Programmdatei öffnen. Dort ist der Bestand vollständig und wird wie gewohnt gespeichert.'),
+        h('p.hint', {
+          text: 'Wer die neuere Datei nicht zur Hand hat, sichert den Bestand unverändert als Datei und liest '
+            + 'ihn später mit der neueren Version ein.'
+        })
+      ),
+      actions: [
+        {
+          label: 'Bestand unverändert als Datei sichern', kind: 'ghost',
+          onSelect: function () { downloadHeld('unveraendert'); return false; }
+        },
+        { label: 'Verstanden, nur ansehen', kind: 'primary', value: 'view' }
+      ]
+    });
+  }
+
+  /* Ein anderes Fenster hat gespeichert, während hier noch etwas offen war. */
+  function conflictDialog() {
+    function decide(choice, message) {
+      return function () {
+        var result = BAO.store.resolveHold(choice);
+        afterResolve();
+        if (result) BAO.toast.ok(message, { timeout: 6000 });
+        return true;
+      };
+    }
+    openHoldDialog('conflict', {
+      title: 'Zwei Fenster haben den Bestand geändert',
+      subtitle: 'Hier wurde noch nichts überschrieben.',
+      width: '620px',
+      // Die Rückfrage kommt mitten in die Arbeit. Ein Enter, das noch dem
+      // Text galt, soll nichts verwerfen – der Fokus liegt auf dem Weg, der
+      // beide Stände behält.
+      initialFocus: '.modal__foot .btn--primary',
+      body: h('div.stack', {},
+        h('p', {
+          text: 'In einem anderen Fenster oder Tab dieser App wurde etwas gespeichert, während es hier noch '
+            + 'ungespeicherte Änderungen gab. Welcher Stand soll gelten?'
+        }),
+        h('div.note', {},
+          h('strong', { text: 'Zusammenführen ' }),
+          'behält beide: Neues aus beiden Fenstern bleibt erhalten, bei demselben Eintrag gilt der jüngere '
+            + 'Stand. Was in einem der Fenster gelöscht wurde, kann dabei wieder auftauchen.')
+      ),
+      actions: [
+        {
+          label: 'Stand des anderen Fensters', kind: 'ghost',
+          onSelect: decide('theirs', 'Dieses Fenster zeigt jetzt den Stand des anderen Fensters.')
+        },
+        {
+          label: 'Stand dieses Fensters', kind: 'ghost',
+          onSelect: decide('mine', 'Der Stand dieses Fensters ist gespeichert.')
+        },
+        {
+          label: 'Zusammenführen', kind: 'primary',
+          onSelect: decide('merge', 'Beide Stände sind zusammengeführt und gespeichert.')
+        }
+      ]
+    });
+  }
+
+  /* Ein anderes Fenster hat etwas abgelegt, das dieses nicht übernehmen kann. */
+  function foreignDialog(info) {
+    var reasons = {
+      newer: 'Ein anderes Fenster arbeitet mit einer neueren Programmversion und hat den Bestand in deren '
+        + 'Format gespeichert. Dieses Fenster kann ihn nicht mehr vollständig lesen.',
+      changed: 'Während hier eine Rückfrage offen war, hat ein anderes Fenster den Bestand geändert. '
+        + 'Die Rückfrage passt deshalb nicht mehr.'
+    };
+    openHoldDialog('foreign', {
+      title: 'Der Bestand wurde in einem anderen Fenster geändert',
+      subtitle: 'Dieses Fenster speichert deshalb nichts mehr.',
+      width: '600px',
+      body: h('div.stack', {},
+        h('p', {
+          text: reasons[info.problem] || 'Ein anderes Fenster hat den Bestand so gespeichert, dass dieses '
+            + 'Fenster ihn nicht unverändert übernehmen kann.'
+        }),
+        info.unsaved ? h('div.note.note--warn', {},
+          h('strong', { text: 'In diesem Fenster gibt es ungespeicherte Änderungen. ' }),
+          'Sichere sie als Datei, bevor du neu lädst – sonst gehen sie verloren.') : null,
+        h('p.hint', { text: 'Nach dem Neuladen zeigt dieses Fenster den aktuellen Stand.' })
+      ),
+      actions: [
+        info.unsaved ? {
+          label: 'Stand dieses Fensters als Datei sichern', kind: 'ghost',
+          onSelect: function () { BAO.app.backupNow(); return false; }
+        } : null,
+        { label: 'Später', value: 'later' },
+        {
+          label: 'Jetzt neu laden', kind: 'primary',
+          onSelect: function () { window.location.reload(); return false; }
+        }
+      ].filter(Boolean)
+    });
+  }
+
+  function showHoldDialog() {
+    var info = BAO.store.hold();
+    if (!info) { closeHoldDialog(); renderAlarm(BAO.store.storageInfo()); return; }
+    if (holdDialog && holdDialog.reason === info.reason) return;
+    closeHoldDialog();
+    leaveFullscreen();
+    if (info.reason === 'corrupt') corruptDialog(info);
+    else if (info.reason === 'repaired') repairedDialog(info);
+    else if (info.reason === 'newer') newerDialog(info);
+    else if (info.reason === 'conflict') conflictDialog(info);
+    else foreignDialog(info);
+  }
+
+  /* --- Vorfälle ------------------------------------------------------------------------------ */
+
+  function onIncident(event) {
+    var detail = event.detail || {};
+    var name;
+    if (detail.kind === 'hold') {
+      showHoldDialog();
+    } else if (detail.kind === 'safety-missing') {
+      // Zugesagt ist: Vor dem Ersetzen bleibt der bisherige Stand erhalten.
+      // Passt er nicht mehr in den Browserspeicher, wird er eine Datei.
+      name = saveRawAsFile(detail.snapshot, 'vorheriger-stand');
+      BAO.toast.show('Für die Sicherheitskopie war im Browserspeicher kein Platz. Der vorherige Stand wurde '
+        + 'deshalb als Datei gesichert: ' + name, { timeout: 0 });
+    } else if (detail.kind === 'original-unkept') {
+      name = saveRawAsFile(detail.raw);
+      BAO.toast.show('Für eine Kopie des unveränderten Stands war im Browserspeicher kein Platz. Er wurde '
+        + 'deshalb als Datei gesichert: ' + name, { timeout: 0 });
+    } else if (detail.kind === 'safety-dropped') {
+      BAO.toast.show('Der Speicher wurde knapp: Die Sicherheitskopie vom letzten Einlesen musste dem '
+        + 'laufenden Bestand weichen.', {
+        actionLabel: 'Sicherungsdatei erstellen', onAction: function () { BAO.app.backupNow(); }, timeout: 14000
+      });
+    }
+  }
+
+  /* --- Ein zweites Fenster ---------------------------------------------------------------------- */
+
+  var externalPending = false;
+  var externalToastAt = 0;
+
+  function announceExternal() {
+    externalPending = false;
+    var now = Date.now();
+    // Wer in zwei Fenstern nebeneinander arbeitet, braucht nicht nach jedem
+    // Handgriff dieselbe Meldung.
+    if (now - externalToastAt < 30000) return;
+    externalToastAt = now;
+    BAO.toast.show('In einem anderen Fenster wurde etwas geändert. Dieses Fenster zeigt jetzt den neuen Stand.',
+      { timeout: 6000 });
+  }
+
+  function onStoreChange(state, meta) {
+    if (meta.reason !== 'external') return;
+    BAO.app.applyTheme(state.settings.theme);
+    if (meta.merged) return;                      // Die Rückfrage hat es schon gesagt.
+    if (document.visibilityState === 'visible') announceExternal();
+    else externalPending = true;
+  }
+
+  /* --- Früher Hinweis ------------------------------------------------------------------------------ */
+
+  /** Höchstens einmal am Tag: Der Speicher ist bald voll. */
+  function warnWhenNearlyFull() {
+    var info = BAO.store.storageInfo();
+    if (!info.available || info.state !== 'ok' || !info.usage || info.usage.share < 0.8) return;
+    var state = BAO.store.getState();
+    var today = util.nowISO().slice(0, 10);
+    if (state.ui.usageHintOn === today) return;
+    BAO.store.commit('Hinweis zum Speicher', function (draft) { draft.ui.usageHintOn = today; }, { undoable: false });
+    BAO.toast.show('Der Speicher des Browsers ist zu etwa ' + Math.round(info.usage.share * 100)
+      + ' % gefüllt. Ist er voll, kann die App nichts mehr speichern.', {
+      actionLabel: 'Platz schaffen', onAction: function () { BAO.app.go('daten'); }, timeout: 14000
+    });
+  }
+
+  /* --- Start ------------------------------------------------------------------------------------------ */
+
+  /** Nach BAO.store.init(): Meldungen anschließen und Offenes vom Start zeigen. */
+  function start() {
+    document.addEventListener('bao:storage', function (event) { renderAlarm(event.detail); });
+    document.addEventListener('bao:incident', onIncident);
+    document.addEventListener('fullscreenchange', function () {
+      if (alarm.node) placeAlarm(); else renderAlarm(BAO.store.storageInfo());
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'visible' && externalPending) announceExternal();
+    });
+    BAO.store.subscribe(onStoreChange);
+
+    renderAlarm(BAO.store.storageInfo());
+    if (BAO.store.hold()) showHoldDialog();
+    else warnWhenNearlyFull();
+  }
+
+  BAO.safeguard = {
+    start: start,
+    showHoldDialog: showHoldDialog,
+    saveRawAsFile: saveRawAsFile,
+    sizeLabel: sizeLabel
   };
 })(window.BAO = window.BAO || {});
 
@@ -8096,12 +9156,17 @@ body { position: relative; }
   var MAX_SCALE = 2.2;
   var NUDGE = 0.012;              // Pfeiltaste: knapp über einem Prozent
 
+  /* Auf der Tafel gehört jeder Buchstabe dem Text: Wer lostippt, legt ein
+     Element an. Vollbild und Schwarzbild liegen deshalb auf Alt + Taste –
+     sonst würde aus „bonjour“ ein schwarzer Bildschirm und aus „faire“
+     das Vollbild mit dem Rest „aire“. */
   var BOARD_HINT = [
     ['Doppelklick', 'Element anlegen'],
     ['Ziehen', 'verschieben'],
-    ['F', 'Vollbild'],
-    ['B', 'Bildschirm leeren']
+    ['Alt + F', 'Vollbild'],
+    ['Alt + B', 'Bildschirm leeren']
   ];
+  var BLANK_HINT = 'Bildschirm geleert – eine beliebige Taste zeigt die Tafel wieder';
 
   var state = {
     active: false,
@@ -8224,7 +9289,7 @@ body { position: relative; }
     stage.root.dataset.stageTheme = state.theme;
     stage.root.dataset.blank = state.blank ? 'true' : 'false';
     stage.root.dataset.focus = 'false';
-    stage.root.setAttribute('data-blank-hint', 'Bildschirm geleert – Taste B zeigt die Tafel wieder');
+    stage.root.setAttribute('data-blank-hint', BLANK_HINT);
     stage.root.style.setProperty('--user-scale', state.scale);
 
     var subject = board ? select.subject(store, board.subjectId) : null;
@@ -8390,7 +9455,11 @@ body { position: relative; }
    */
   function openComposer(surface, options) {
     closeComposer(false);
-    if (!state.active) return null;
+    if (!state.active || !surface) return null;
+    // Auf einem geleerten Bildschirm wäre das Eingabefeld unsichtbar und
+    // bekäme keinen Fokus – die Tastatur hinge dann an einem Feld, das
+    // niemand sieht. Wer schreiben will, will die Tafel auch sehen.
+    if (state.blank) setBlank(false);
     var doc = surface.stage.doc;
     var board = currentBoard();
     if (!board) return null;
@@ -8688,15 +9757,82 @@ body { position: relative; }
     return output.getSurface('overlay') || output.getSurface('preview');
   }
 
+  /* AltGr meldet Windows als Strg + Alt. Was damit entsteht (@, €, {, ~),
+     ist Text – eine Tastenkombination ist es nicht. */
+  function isAltGraph(event) {
+    if (event.getModifierState && event.getModifierState('AltGraph')) return true;
+    return !!(event.ctrlKey && event.altKey && !event.metaKey);
+  }
+
+  /** Alt + Buchstabe – gleich, welches Zeichen die Tastaturbelegung daraus macht. */
+  function isAltLetter(event, letter) {
+    if (!event.altKey || event.ctrlKey || event.metaKey) return false;
+    return event.code === 'Key' + letter.toUpperCase() || String(event.key).toLowerCase() === letter;
+  }
+
+  /** Ein druckbares Zeichen, mit dem ein Element beginnen kann. */
+  function isTextKey(event) {
+    if (typeof event.key !== 'string' || event.key.length !== 1 || event.key === ' ') return false;
+    if (event.metaKey) return false;
+    if ((event.ctrlKey || event.altKey) && !isAltGraph(event)) return false;
+    return true;
+  }
+
+  /* Tasten, die einen geleerten Bildschirm zurückholen: alles, womit man
+     schreiben oder die Tafel bedienen würde. Funktionstasten, Tabulator und
+     Umschalttasten bleiben außen vor – F5 soll weiterhin neu laden dürfen. */
+  var WAKE_KEYS = [' ', 'Spacebar', 'Enter', 'Escape', 'Backspace', 'Delete',
+    'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+
+  /**
+   * Eine offene Eingabe hat die Tastatur – solange sie den Fokus wirklich
+   * hält. Hat sie ihn nie bekommen oder verloren, ohne sich zu schließen,
+   * wird sie übernommen. Sonst bliebe die Tafel für jede Taste gesperrt.
+   */
+  function composerHoldsKeyboard() {
+    if (!composer) return false;
+    var input = composer.input;
+    var doc = input.ownerDocument;
+    if (input.isConnected && doc && doc.activeElement === input) return true;
+    closeComposer(true);
+    return false;
+  }
+
   function handleKey(event, source) {
-    if (!state.active || composer) return;
+    if (!state.active) return;
     if (source !== 'window') {
       var route = BAO.app.currentRoute();
       if (route.path !== 'tafel' && !output.isOverlayOpen()) return;
-      if (isTyping(event)) return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      // Solange ein Dialog offen ist, gehört die Tastatur dem Dialog.
       var modalRoot = document.getElementById('modal-root');
       if (modalRoot && modalRoot.firstChild) return;
+    }
+
+    // Vollbild und Schwarzbild: Alt + F und Alt + B – auf jeder Fläche und
+    // auch dann, wenn der Cursor gerade in einem Feld der Steuerung steht.
+    if (isAltLetter(event, 'b')) { event.preventDefault(); toggleBlank(); return; }
+    if (isAltLetter(event, 'f')) {
+      event.preventDefault();
+      if (source === 'window') output.requestWindowFullscreen();
+      else if (output.isOverlayOpen()) output.toggleOverlayFullscreen();
+      else output.openOverlay();
+      return;
+    }
+
+    if (source !== 'window' && isTyping(event)) return;
+    if (composerHoldsKeyboard()) return;
+
+    var typed = isTextKey(event);
+    // Alle übrigen Kombinationen (Strg + Z, Alt + Ziffer …) gehören der App.
+    if ((event.ctrlKey || event.metaKey || event.altKey) && !typed) return;
+
+    // Geleerter Bildschirm: Die nächste Taste holt die Tafel zurück – und
+    // sonst nichts. So entsteht kein Element, das niemand gesehen hat.
+    if (state.blank) {
+      if (!typed && WAKE_KEYS.indexOf(event.key) < 0) return;
+      event.preventDefault();
+      setBlank(false);
+      return;
     }
 
     var step = event.shiftKey ? NUDGE * 4 : NUDGE;
@@ -8730,29 +9866,24 @@ body { position: relative; }
         focusWanted = true;
         setScaleOf(selected.id, (selected.scale || 1) - 0.1);
         break;
-      case 'b': case 'B': toggleBlank(); break;
-      case 'f': case 'F':
-        if (source === 'window') output.requestWindowFullscreen();
-        else if (output.isOverlayOpen()) output.toggleOverlayFullscreen();
-        else output.openOverlay();
-        break;
       case 'Escape':
         if (state.selectedId) { select_(''); break; }
         if (source === 'window') { handled = false; break; }
         if (output.isOverlayOpen()) output.closeOverlay(); else handled = false;
         break;
       default:
-        // Einfach lostippen: Ein druckbares Zeichen öffnet die Eingabe.
-        if (event.key.length === 1 && event.key !== ' '
-          && !event.ctrlKey && !event.metaKey && !event.altKey) {
-          var surface = surfaceFor(source);
-          if (!surface) { handled = false; break; }
-          var made = openComposer(surface, freeSpot());
-          if (made) made.input.value = event.key;
-          else handled = false;
-        } else {
-          handled = false;
-        }
+        handled = false;
+    }
+
+    // Einfach lostippen: Jedes druckbare Zeichen, das oben nichts ausgelöst
+    // hat, öffnet die Eingabe – auch „b“ und „f“.
+    if (!handled && typed) {
+      var surface = surfaceFor(source);
+      var made = surface ? openComposer(surface, freeSpot()) : null;
+      if (made) {
+        made.input.value = event.key;
+        handled = true;
+      }
     }
     if (handled) event.preventDefault();
   }
@@ -8782,10 +9913,16 @@ body { position: relative; }
     renderAll('scale');
   }
 
-  function toggleBlank() {
-    state.blank = !state.blank;
+  function setBlank(blank) {
+    blank = !!blank;
+    if (state.blank === blank) return;
+    // Eine offene Eingabe verschwände mit – sie wird vorher übernommen.
+    if (blank) closeComposer(true);
+    state.blank = blank;
     renderAll('blank');
   }
+
+  function toggleBlank() { setBlank(!state.blank); }
 
   function setOption(key, value) {
     return BAO.store.commit('Tafel-Einstellung geändert', function (draft) {
@@ -8869,6 +10006,7 @@ body { position: relative; }
     setTheme: setTheme,
     setScale: setScale,
     toggleBlank: toggleBlank,
+    setBlank: setBlank,
     setOption: setOption,
     openComposer: openComposer,
     isComposing: isComposing,
@@ -14129,11 +15267,20 @@ body { position: relative; }
     if (listenerBound) return;
     listenerBound = true;
     BAO.board.subscribe(function (state, reason) {
+      if (reason === 'blank') { syncBlankButton(state); return; }
       if (reason !== 'select' || !refs.list || !refs.list.isConnected) return;
       util.$$('.belem', refs.list).forEach(function (row) {
         row.dataset.selected = row.dataset.itemId === state.selectedId ? 'true' : 'false';
       });
     });
+  }
+
+  /** Die Schaltfläche sagt, was sie als Nächstes tut – auch nach Alt + B. */
+  function syncBlankButton(session) {
+    var button = refs.blank;
+    if (!button || !button.isConnected) return;
+    button.textContent = session.blank ? 'Tafel zeigen' : 'Bildschirm leeren';
+    button.setAttribute('aria-pressed', session.blank ? 'true' : 'false');
   }
 
   /* --- Ansicht ------------------------------------------------------------------ */
@@ -14202,18 +15349,18 @@ body { position: relative; }
           }
         }, ui.icon('beamer', 15), BAO.output.isWindowOpen() ? 'Fenster schließen' : 'Beamerfenster'),
         h('button.btn.btn--sm', {
-          type: 'button', title: 'Vollbild auf diesem Bildschirm (Taste F)',
+          type: 'button', title: 'Vollbild auf diesem Bildschirm (Alt + F)',
           onclick: function () {
             if (BAO.output.isOverlayOpen()) BAO.output.closeOverlay(); else BAO.output.openOverlay();
             app.scheduleRender();
           }
         }, ui.icon('focus', 15), BAO.output.isOverlayOpen() ? 'Vollbild beenden' : 'Vollbild'),
         h('span.spacer'),
-        h('button.btn.btn--sm', {
+        refs.blank = h('button.btn.btn--sm', {
           type: 'button', 'aria-pressed': session.blank ? 'true' : 'false',
           text: session.blank ? 'Tafel zeigen' : 'Bildschirm leeren',
-          title: 'Taste B',
-          onclick: function () { BAO.board.toggleBlank(); app.scheduleRender(); }
+          title: 'Bildschirm leeren oder wieder zeigen (Alt + B)',
+          onclick: function () { BAO.board.toggleBlank(); }
         })
       )
     );
@@ -14228,11 +15375,12 @@ body { position: relative; }
         h('div.kv', {},
           h('dt', { text: 'Doppelklick' }), h('dd', { text: 'Element anlegen oder ändern' }),
           h('dt', { text: 'Ziehen' }), h('dd', { text: 'verschieben' }),
-          h('dt', { text: 'Tippen' }), h('dd', { text: 'öffnet die Eingabe' }),
+          h('dt', { text: 'Lostippen' }), h('dd', { text: 'legt ein Element an – mit jedem Buchstaben' }),
           h('dt', { text: '← ↑ ↓ →' }), h('dd', { text: 'ausgewähltes Element rücken' }),
           h('dt', { text: '+ −' }), h('dd', { text: 'Element größer / kleiner' }),
           h('dt', { text: 'Entf' }), h('dd', { text: 'von der Tafel nehmen' }),
-          h('dt', { text: 'B / F' }), h('dd', { text: 'leeren / Vollbild' })
+          h('dt', { text: 'Alt + B' }), h('dd', { text: 'Bildschirm leeren / wieder zeigen' }),
+          h('dt', { text: 'Alt + F' }), h('dd', { text: 'Vollbild' })
         )
       )
     );
@@ -16331,6 +17479,61 @@ body { position: relative; }
         + 'nicht mehr benötigte Whiteboards löschen schafft Luft.');
   }
 
+  /* --- Beiseitegelegte Stände --------------------------------------------------------- */
+
+  /**
+   * Was die App nicht überschrieben hat, als der abgelegte Bestand beschädigt
+   * war oder aus einer neueren Programmversion stammte (siehe core/store.js).
+   * Hier lässt es sich als Datei sichern und – wenn es nicht mehr gebraucht
+   * wird – löschen. Das Löschen schafft Platz im Browserspeicher.
+   */
+  function asideNote(app) {
+    var copies = BAO.storage.listAside();
+    if (!copies.length) return null;
+    var one = copies.length === 1;
+    return h('div.note.note--warn', { dataset: { aside: String(copies.length) } },
+      h('strong', { text: (one ? 'Ein beiseitegelegter Stand. ' : copies.length + ' beiseitegelegte Stände. ') }),
+      'Die App hat ' + (one ? 'ihn' : 'sie') + ' nicht überschrieben, als der Bestand beschädigt war oder aus einer '
+        + 'neueren Programmversion stammte. Ein lesbarer Stand lässt sich als Datei sichern und oben wieder einlesen.',
+      h('div.stack.stack--tight', { style: { 'margin-top': 'var(--sp-2)' } },
+        copies.map(function (copy) {
+          var when = copy.savedAt ? util.formatDateTime(copy.savedAt) : 'ohne Datum';
+          return h('div.row', { dataset: { asideKey: copy.key } },
+            h('span', { text: when + ' · ' + BAO.safeguard.sizeLabel(copy.size) }),
+            h('span.spacer'),
+            h('button.btn.btn--sm', {
+              type: 'button', text: 'Als Datei sichern',
+              onclick: function () {
+                var raw = BAO.storage.readAside(copy.key);
+                if (raw === null) { app.renderView(); return; }
+                BAO.toast.ok('Gesichert als ' + BAO.safeguard.saveRawAsFile(raw) + ' – die Datei liegt im Download-Ordner.',
+                  { timeout: 7000 });
+              }
+            }),
+            h('button.btn.btn--sm.btn--danger', {
+              type: 'button', text: 'Löschen',
+              onclick: function () {
+                BAO.modal.confirm({
+                  title: 'Beiseitegelegten Stand löschen?',
+                  text: 'Der Stand vom ' + when + ' wird aus dem Speicher des Browsers entfernt.',
+                  detail: 'Das lässt sich nicht rückgängig machen. Wer ihn noch brauchen könnte, sichert ihn vorher als Datei.',
+                  confirmLabel: 'Löschen', danger: true
+                }).then(function (confirmed) {
+                  if (!confirmed) return;
+                  BAO.storage.removeAside(copy.key);
+                  // War der Speicher voll, ist jetzt wieder Platz für den Bestand.
+                  BAO.store.flush();
+                  BAO.toast.ok('Der beiseitegelegte Stand ist gelöscht.');
+                  app.renderView();
+                });
+              }
+            })
+          );
+        })
+      )
+    );
+  }
+
   /* --- Beispieldaten ---------------------------------------------------------------- */
 
   function removeSamples() {
@@ -16446,11 +17649,7 @@ body { position: relative; }
               confirmLabel: 'Ersetzen', danger: true
             }).then(function (confirmed) {
               if (!confirmed) return false;
-              // Der Bestand entspricht danach genau dieser Datei.
-              if (!incoming.meta.lastBackupAt && result.meta.exportedAt) incoming.meta.lastBackupAt = result.meta.exportedAt;
-              incoming.meta.unsavedSince = '';
-              incoming.meta.changedAt = incoming.meta.changedAt || '';
-              BAO.store.replaceState(incoming, 'Sicherung wiederhergestellt');
+              restoreIncoming(result);
               BAO.toast.undoable('Bestand aus der Sicherung wiederhergestellt.', { timeout: 12000 });
               return true;
             });
@@ -16460,25 +17659,65 @@ body { position: relative; }
     });
   }
 
+  function showRejectedFile(result) {
+    return BAO.modal.open({
+      title: 'Diese Datei kann nicht eingelesen werden',
+      width: '520px',
+      body: h('div.stack', {},
+        h('div.note.note--danger', {}, h('ul', {}, result.errors.map(function (e) { return h('li', { text: e }); }))),
+        h('p', { text: 'Der vorhandene Bestand wurde nicht verändert.' })
+      ),
+      actions: [{ label: 'Verstanden', value: null, kind: 'primary' }]
+    });
+  }
+
+  /** Der Bestand entspricht nach dem Wiederherstellen genau der Datei. */
+  function restoreIncoming(result) {
+    var incoming = result.incoming;
+    if (!incoming.meta.lastBackupAt && result.meta.exportedAt) incoming.meta.lastBackupAt = result.meta.exportedAt;
+    incoming.meta.unsavedSince = '';
+    incoming.meta.changedAt = incoming.meta.changedAt || '';
+    BAO.store.replaceState(incoming, 'Sicherung wiederhergestellt');
+  }
+
   function handleBackupFile(file) {
     if (!file) return;
     util.readFileAsText(file).then(function (text) {
       var result = BAO.backup.analyse(text, BAO.store.getState());
-      if (!result.ok) {
-        BAO.modal.open({
-          title: 'Diese Datei kann nicht eingelesen werden',
-          width: '520px',
-          body: h('div.stack', {},
-            h('div.note.note--danger', {}, h('ul', {}, result.errors.map(function (e) { return h('li', { text: e }); }))),
-            h('p', { text: 'Der vorhandene Bestand wurde nicht verändert.' })
-          ),
-          actions: [{ label: 'Verstanden', value: null, kind: 'primary' }]
-        });
-        return;
-      }
+      if (!result.ok) { showRejectedFile(result); return; }
       showImportDialog(result);
     }).catch(function (err) {
       BAO.toast.error('Die Datei konnte nicht gelesen werden: ' + err.message);
+    });
+  }
+
+  /**
+   * Setzt eine Sicherungsdatei an die Stelle des Bestands – ohne die Frage
+   * nach dem Zusammenführen. Gedacht für den Start mit einem beschädigten
+   * Bestand: Dort gibt es nichts, womit sich zusammenführen ließe.
+   * @returns {Promise<boolean>} true, wenn die Datei eingelesen wurde
+   */
+  function restoreBackupFile(file) {
+    if (!file) return Promise.resolve(false);
+    return util.readFileAsText(file).then(function (text) {
+      var result = BAO.backup.analyse(text, BAO.store.getState());
+      if (!result.ok) { showRejectedFile(result); return false; }
+      var content = BAO.stock.describeContent(Object.assign({}, result.meta.counts, { units: 0 }));
+      return BAO.modal.confirm({
+        title: 'Diese Sicherungsdatei einlesen?',
+        text: (result.meta.exportedAt ? 'Erstellt am ' + util.formatDateTime(result.meta.exportedAt) + '. ' : '')
+          + (content ? 'Sie enthält: ' + content + '.' : 'Sie enthält noch keine eigenen Inhalte.'),
+        detail: 'Der Inhalt der Datei wird zum Bestand dieser App.',
+        confirmLabel: 'Einlesen'
+      }).then(function (confirmed) {
+        if (!confirmed) return false;
+        restoreIncoming(result);
+        BAO.toast.ok('Bestand aus der Sicherungsdatei wiederhergestellt.', { timeout: 7000 });
+        return true;
+      });
+    }).catch(function (err) {
+      BAO.toast.error('Die Datei konnte nicht gelesen werden: ' + err.message);
+      return false;
     });
   }
 
@@ -16793,7 +18032,8 @@ body { position: relative; }
                   });
                 }
               }))
-            : null
+            : null,
+          asideNote(app)
         )
       ),
 
@@ -16876,7 +18116,7 @@ body { position: relative; }
   BAO.views = BAO.views || {};
   BAO.views.data = {
     render: render, exportAll: exportAll, removeSamples: removeSamples,
-    handleBackupFile: handleBackupFile, handleCsvFile: handleCsvFile
+    handleBackupFile: handleBackupFile, restoreBackupFile: restoreBackupFile, handleCsvFile: handleCsvFile
   };
 })(window.BAO = window.BAO || {});
 
@@ -17488,37 +18728,82 @@ body { position: relative; }
     return tag === 'input' || tag === 'textarea' || tag === 'select' || target.isContentEditable;
   }
 
+  /* Strg + Z in einem Textfeld meint den Tippfehler, nicht den Bestand. Der
+     Browser nimmt dort seine eigene Tipparbeit zurück – aber nur, solange es
+     welche gibt: in dem Feld, in dem zuletzt getippt wurde, und nur, wenn
+     noch etwas darin steht. Ein leeres Feld (etwa nach „Auf die Tafel“)
+     gibt Strg + Z an den Bestand weiter. */
+  var typedField = null;
+
+  function trackTyping() {
+    document.addEventListener('input', function (event) { typedField = event.target; }, true);
+    document.addEventListener('focusout', function (event) {
+      if (event.target === typedField) typedField = null;
+    }, true);
+  }
+
+  function isTextEntry(node) {
+    return !!node && (isTextField(node) || node.isContentEditable === true);
+  }
+
+  function hasTypedWork(node) {
+    if (!isTextEntry(node) || node !== typedField) return false;
+    return node.isContentEditable ? node.textContent !== '' : node.value !== '';
+  }
+
   function bindShortcuts() {
+    trackTyping();
     document.addEventListener('keydown', function (event) {
       var mod = event.ctrlKey || event.metaKey;
+      var key = String(event.key || '').toLowerCase();
+      var wantsUndo = mod && key === 'z' && !event.shiftKey;
+      var wantsRedo = mod && ((key === 'z' && event.shiftKey) || key === 'y');
+      var wantsView = event.altKey && !mod && /^[1-9]$/.test(event.key);
 
-      if (mod && event.key.toLowerCase() === 'k') { event.preventDefault(); openSearch(); return; }
-      if (mod && event.key.toLowerCase() === 'l') { event.preventDefault(); openLiveHelp(); return; }
-      if (mod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 's') {
+      if (mod && !event.shiftKey && !event.altKey && key === 's') {
         // Strg + S speichert – hier heißt das: die Sicherungsdatei erstellen.
         // (Der Browser würde sonst anbieten, die Seite selbst zu speichern.)
         event.preventDefault();
-        if (!document.querySelector('.modal-backdrop')) backupNow();
+        if (!BAO.modal.isOpen()) backupNow();
         return;
       }
-      if (mod && event.key.toLowerCase() === 'z' && !event.shiftKey) {
+
+      // Solange ein Dialog offen ist, gehört die Tastatur dem Dialog. Was
+      // hier sonst gilt, würde hinter ihm wirken: die Ansicht wechseln, die
+      // Suche darüberlegen oder den Bestand zurückdrehen, während vorn
+      // jemand einen Tippfehler korrigieren will.
+      if (BAO.modal.isOpen()) {
+        if (wantsUndo || wantsRedo) {
+          // Im Textfeld macht der Browser die Tipparbeit rückgängig.
+          if (!isTextEntry(event.target)) event.preventDefault();
+        } else if (wantsView || (mod && (key === 'k' || key === 'l' || key === 'b'))) {
+          event.preventDefault();
+        }
+        return;
+      }
+
+      if (mod && key === 'k') { event.preventDefault(); openSearch(); return; }
+      if (mod && key === 'l') { event.preventDefault(); openLiveHelp(); return; }
+      if (wantsUndo) {
+        if (hasTypedWork(event.target)) return;
         event.preventDefault();
         var label = BAO.store.undo();
         BAO.toast.show(label ? 'Rückgängig: ' + label : 'Nichts zum Rückgängigmachen.', { timeout: 2600 });
         return;
       }
-      if (mod && ((event.key.toLowerCase() === 'z' && event.shiftKey) || event.key.toLowerCase() === 'y')) {
+      if (wantsRedo) {
+        if (hasTypedWork(event.target)) return;
         event.preventDefault();
         var redone = BAO.store.redo();
         BAO.toast.show(redone ? 'Wiederhergestellt: ' + redone : 'Nichts zum Wiederherstellen.', { timeout: 2600 });
         return;
       }
-      if (mod && event.key.toLowerCase() === 'b') {
+      if (mod && key === 'b') {
         event.preventDefault();
         if (BAO.output.isWindowOpen()) BAO.output.closeWindow(); else ensureOutput();
         return;
       }
-      if (event.altKey && !mod && /^[1-9]$/.test(event.key)) {
+      if (wantsView) {
         var route = ROUTES.filter(function (r) { return r.key === event.key; })[0];
         if (route) { event.preventDefault(); go(route.path); }
         return;
@@ -17648,10 +18933,21 @@ body { position: relative; }
       var label = document.querySelector('[data-bind="storage-state"]');
       if (!foot || !label) return;
       var detail = event.detail || {};
+      // Die Fußzeile nennt nur den Stand. Was zu tun ist, sagt die bleibende
+      // Meldung unter der Kopfzeile (ui/safeguard.js) – sie ist nicht zu übersehen.
+      var trouble = {
+        quota: 'Nicht gespeichert – Speicher voll',
+        failed: 'Nicht gespeichert',
+        session: 'Nur für diese Sitzung gespeichert'
+      };
       foot.dataset.storage = detail.state === 'ok' ? 'ok' : 'error';
-      label.textContent = detail.state === 'ok'
-        ? 'Automatisch lokal gespeichert' + (detail.savedAt ? ' · ' + util.relativeDate(detail.savedAt) : '')
-        : detail.message || 'Speicherung nicht möglich';
+      if (detail.state === 'ok') {
+        label.textContent = 'Automatisch lokal gespeichert' + (detail.savedAt ? ' · ' + util.relativeDate(detail.savedAt) : '');
+      } else if (detail.state === 'hold') {
+        label.textContent = 'Speichern angehalten';
+      } else {
+        label.textContent = trouble[detail.kind] || detail.message || 'Speicherung nicht möglich';
+      }
       label.title = detail.message || '';
     });
   }
@@ -17693,10 +18989,15 @@ body { position: relative; }
     bindFileDrop();
     renderView();
     renderBackupState();
-    remindBackup();
 
     var storage = BAO.store.storageInfo();
     document.dispatchEvent(new CustomEvent('bao:storage', { detail: storage }));
+    // Meldungen zum Speicher und – falls der abgelegte Bestand beschädigt
+    // oder neuer ist – die Rückfrage, bevor irgendetwas überschrieben wird.
+    BAO.safeguard.start();
+    // Solange darüber noch nicht entschieden ist, wäre die Erinnerung an
+    // die Sicherungsdatei nur Lärm.
+    if (!BAO.store.hold()) remindBackup();
     if (!storage.available) {
       BAO.toast.error('Der Browser erlaubt keine dauerhafte lokale Speicherung. '
         + 'Bitte exportiere deine Daten vor dem Schließen im Bereich „Daten“.', { timeout: 0 });

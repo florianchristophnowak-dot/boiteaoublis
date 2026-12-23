@@ -61,7 +61,7 @@ die Seite erlaubt sein – wird das Fenster blockiert, meldet die App das und bi
 
 1. Oben im Kopfbereich **Fach** und **Lerngruppe** wählen.
 2. **Tafeln → Neue Tafel**, Titel eingeben.
-3. **Beamerfenster** öffnet ein zweites Fenster; dieses auf den Beamer-Bildschirm ziehen und dort **F** drücken.
+3. **Beamerfenster** öffnet ein zweites Fenster; dieses auf den Beamer-Bildschirm ziehen und dort **Alt + F** drücken.
 4. **Doppelklick** auf die Fläche – im Beamerfenster genügt das ebenfalls – und lostippen.
 5. Elemente mit der Maus dorthin ziehen, wo sie hingehören.
 
@@ -86,16 +86,22 @@ die Seite erlaubt sein – wird das Fenster blockiert, meldet die App das und bi
 | `Strg + K` | Schnellsuche über den gesamten Bestand |
 | `Strg + L` | Live-Hilfe einblenden |
 | `Strg + B` | Beamerfenster öffnen / schließen |
-| `Strg + Z` / `Strg + Umschalt + Z` | Rückgängig / Wiederherstellen |
+| `Strg + Z` / `Strg + Umschalt + Z` | Rückgängig / Wiederherstellen (in einem Textfeld: die Tipparbeit dort) |
 | `Strg + S` | Sicherungsdatei erstellen |
 | `Alt + 1 … 9` | Ansicht wechseln |
 | `Enter` · `Esc` in einem Dialog | bestätigen · abbrechen (`Strg + Enter` bestätigt auch aus mehrzeiligen Feldern) |
+
+Solange ein Dialog offen ist, gehört die Tastatur dem Dialog: `Strg + Z`, `Strg + K` oder `Alt + Ziffer`
+wirken nicht dahinter. Wer schon etwas eingetragen hat, verliert es nicht durch ein versehentliches `Esc`
+oder einen Klick daneben – der Dialog fragt erst nach; ein zweites `Esc` verwirft.
 
 | Auf einer Tafel (Vorschau **und** Beamerfenster) | |
 |---|---|
 | Doppelklick | Element anlegen oder ändern |
 | Ziehen | Element verschieben |
+| einfach lostippen | Element anlegen – mit jedem Buchstaben |
 | `← ↑ ↓ →` · `+` `−` · `Entf` | rücken · Größe · von der Tafel nehmen |
+| `Alt + B` · `Alt + F` | Bildschirm leeren oder wieder zeigen · Vollbild |
 
 | Auf einem Whiteboard | |
 |---|---|
@@ -133,11 +139,16 @@ Es gibt keine Abschnitte, keine Seiten und nichts zu blättern.
 | **Doppelklick auf eine freie Stelle** | legt dort ein Element an |
 | **Doppelklick auf ein Element** | ändert seinen Text |
 | **Ziehen** | verschiebt |
-| **einfach lostippen** | öffnet die Eingabe |
+| **einfach lostippen** | öffnet die Eingabe – mit jedem Buchstaben |
 | `← ↑ ↓ →` | rückt das ausgewählte Element (mit `Umschalt` in größeren Schritten) |
 | `+` `−` | Element größer / kleiner |
 | `Entf` | von der Tafel nehmen – der Eintrag selbst bleibt im Bestand |
-| `B` / `F` | Bildschirm leeren / Vollbild |
+| `Alt + B` / `Alt + F` | Bildschirm leeren oder wieder zeigen / Vollbild |
+
+Buchstaben gehören auf der Tafel immer dem Text – deshalb liegen Schwarzbild und Vollbild auf `Alt`.
+Ist der Bildschirm geleert, zeigt die nächste Taste die Tafel wieder, ohne etwas anzulegen. Belegt der
+Browser eine der beiden Kombinationen selbst, tun die Schaltflächen **Bildschirm leeren** und
+**Vollbild** dasselbe.
 
 Das alles gilt **auch unmittelbar im Beamerfenster.** Wer mitten in der Stunde am Beamer ein Wort ergänzt
 oder ein Element an eine andere Stelle zieht, arbeitet in denselben Daten: Vorschau, Vollbild-Überlagerung
@@ -417,7 +428,8 @@ Die Projektionsansicht ist bewusst reduziert: keine Bedienelemente, kein Menü, 
 ### Zwei Wege auf den Beamer
 
 1. **Eigenes Beamerfenster** (bevorzugt): ein zweites Browserfenster, das auf den zweiten Bildschirm gezogen
-   und dort mit `F` in den Vollbildmodus gesetzt wird. Es zeigt immer denselben Stand wie die Steuerung.
+   und dort mit `F` (bei einer Tafel: `Alt + F`) in den Vollbildmodus gesetzt wird. Es zeigt immer denselben
+   Stand wie die Steuerung.
 2. **Vollbild-Überlagerung**: Wenn der Browser das Pop-up blockiert oder nur ein Bildschirm zur Verfügung
    steht, blendet die App die Projektion als Vollbild über die eigene Oberfläche.
 
@@ -437,8 +449,8 @@ Bewegung (`prefers-reduced-motion`) schaltet alle Übergänge ab.
 ## 8. Datensicherung
 
 Alles liegt im lokalen Speicher des Browsers (`localStorage`, Schlüssel `bao.state.v1`) und wird nach jeder
-Änderung automatisch gesichert. Die Fußzeile zeigt den Speicherstand; kann der Browser nicht speichern,
-weist die App deutlich darauf hin.
+Änderung automatisch gesichert. Die Fußzeile zeigt den Speicherstand. Kann der Browser nicht speichern,
+bleibt unter der Kopfzeile eine Meldung stehen, bis es wieder klappt (siehe „Wenn etwas nicht stimmt“).
 
 Der Browserspeicher ist aber kein Tresor: Wird er geleert oder der Rechner gewechselt, hilft nur eine
 **Sicherungsdatei**. Deshalb steht ihr Stand ebenfalls in der Fußzeile („Sicherungsdatei: heute“ oder
@@ -466,8 +478,25 @@ Verweise) und zeigt dann einen Vergleich „jetzt / in der Datei“. Erst danach
 | **Abbrechen** | Es passiert nichts |
 
 Vor jedem schreibenden Import wird eine **Sicherheitskopie** des bisherigen Standes abgelegt
-(wiederherstellbar unter *Daten*), und der Schritt landet im Rückgängig-Verlauf.
+(wiederherstellbar unter *Daten*), und der Schritt landet im Rückgängig-Verlauf. Passt die Kopie nicht
+mehr in den Browserspeicher, lädt die App den bisherigen Stand stattdessen als Datei
+`boite-a-oublis_vorheriger-stand_JJJJ-MM-TT_hhmm.json` herunter und sagt das.
 Fremde oder beschädigte Dateien werden mit einer verständlichen Meldung abgelehnt, ohne etwas zu verändern.
+
+### Wenn etwas nicht stimmt
+
+Die App überschreibt nichts stillschweigend. In diesen Fällen meldet sie sich:
+
+| Lage | Was geschieht |
+|---|---|
+| **Der Speicher des Browsers ist voll** | Unter der Kopfzeile bleibt eine Meldung stehen – auch im Vollbild des Whiteboards. Ihre Schaltfläche erstellt sofort eine Sicherungsdatei; **Platz schaffen** führt zu *Daten*. Ist wieder Platz, speichert die App von selbst weiter. Ab etwa 80 % Belegung weist sie schon beim Start darauf hin. |
+| **Der gespeicherte Bestand lässt sich nicht lesen** | Die App hält beim Start an und fragt: Sicherungsdatei einlesen oder neu beginnen. Die beschädigten Daten bleiben erhalten und lassen sich als Datei sichern. |
+| **Teile des Bestands waren unlesbar** | Die App nennt die Reparaturen, bevor sie etwas speichert. Der unveränderte Stand bleibt erhalten. |
+| **Der Bestand stammt aus einer neueren Programmversion** | Er wird nur zum Ansehen geöffnet; dieses Fenster speichert nichts. Mit der neueren Programmdatei geht es wie gewohnt weiter. |
+| **Die App ist in zwei Fenstern oder Tabs offen** | Was im einen gespeichert wird, erscheint im anderen. Jedes Fenster behält Fach und Lerngruppe. Haben beide Ungespeichertes, fragt die App, welcher Stand gilt – oder führt beide zusammen. |
+
+Was die App dabei nicht überschreibt, legt sie als **beiseitegelegten Stand** ab. Unter *Daten* lässt er
+sich als Datei sichern und, wenn er nicht mehr gebraucht wird, löschen.
 
 ### Beispieldaten
 
@@ -490,7 +519,8 @@ Für den Alltag gibt es außerdem **Mehrere Zeilen einfügen**: eine Zeile je Ei
 
 Jede Sicherung trägt eine `schemaVersion`. Beim Laden hebt eine Kette von Migrationen
 (`app/js/core/migrations.js`) ältere Stände schrittweise an. Neuere Dateien als die installierte
-Programmversion werden erkannt und höflich abgelehnt, statt Daten zu beschädigen.
+Programmversion werden erkannt und höflich abgelehnt, statt Daten zu beschädigen. Liegt ein neuerer Bestand
+schon im Browserspeicher, öffnet ihn die ältere Programmdatei nur zum Ansehen.
 
 ---
 
@@ -518,7 +548,8 @@ boite-a-oublis/
 │       │                         stock (Bestandspflege: wiedererkennen, kopieren, entfernen)
 │       ├── data/seed.js          Beispieldaten
 │       ├── ui/                   toast, modal, components, ipa (Lautschrift-Tastatur),
-│       │                         print (Wortliste, Vokabeltest), handover (Kopie für die Parallelklasse)
+│       │                         print (Wortliste, Vokabeltest), handover (Kopie für die Parallelklasse),
+│       │                         safeguard (Meldungen und Rückfragen zum Schutz des Bestands)
 │       ├── projection/           stage-style, deck, render, output, session,
 │       │                         board (freie Fläche)
 │       ├── whiteboard/           ink (Geometrie: Treffer, Radieren, Lasso),
@@ -634,7 +665,7 @@ Systemschriften. `npm run check` prüft das automatisch.
 
 ```bash
 npm run check   # ohne Browser: Dateien, Syntax, keine externen Verweise
-npm test        # mit Browser: 319 Prüfungen entlang der Bedienabläufe
+npm test        # mit Browser: 396 Prüfungen entlang der Bedienabläufe
 ```
 
 Der Testlauf öffnet die App als Datei (`file://`) – genau so, wie sie im Unterricht gestartet wird – und
@@ -652,6 +683,10 @@ einem Neustart. Der Abschnitt „Lehreralltag“ prüft, was im Unterrichtsallta
 Tippen den Fokus behalten, Enter in Dialogen, keine Dubletten, vollständiges Löschen einer Lerngruppe,
 den Stand der Sicherungsdatei samt `Strg + S` und Erinnerung, Drucken von Wortliste und Vokabeltest,
 die Kopie für die Parallelklasse, das Whiteboard als Bild und die Bedienung auf schmalen Bildschirmen.
+Fünf Abschnitte gelten dem Schutz vor Datenverlust, jeder mit eigenem, frischem Browserspeicher: die
+Tastatur der Tafel (jeder Buchstabe ist Text, `Alt + B` und `Alt + F`), die Dialoge (Kürzel wirken nicht
+dahinter, Rückfrage vor dem Verwerfen), der Start mit unlesbarem, teilweise unlesbarem und neuerem
+Bestand, der volle Speicher und zwei Fenster mit demselben Bestand.
 Ein eigener Abschnitt prüft dieselben Abläufe zusätzlich in der portablen
 Einzeldatei `dist/boite-a-oublis.html` – dort lief einmal ein Einbettungsfehler auf, den der Quelltext
 nicht hatte. Bildschirmfotos landen in `tests/output/`.

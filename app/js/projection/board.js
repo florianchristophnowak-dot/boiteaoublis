@@ -22,12 +22,17 @@
   var MAX_SCALE = 2.2;
   var NUDGE = 0.012;              // Pfeiltaste: knapp über einem Prozent
 
+  /* Auf der Tafel gehört jeder Buchstabe dem Text: Wer lostippt, legt ein
+     Element an. Vollbild und Schwarzbild liegen deshalb auf Alt + Taste –
+     sonst würde aus „bonjour“ ein schwarzer Bildschirm und aus „faire“
+     das Vollbild mit dem Rest „aire“. */
   var BOARD_HINT = [
     ['Doppelklick', 'Element anlegen'],
     ['Ziehen', 'verschieben'],
-    ['F', 'Vollbild'],
-    ['B', 'Bildschirm leeren']
+    ['Alt + F', 'Vollbild'],
+    ['Alt + B', 'Bildschirm leeren']
   ];
+  var BLANK_HINT = 'Bildschirm geleert – eine beliebige Taste zeigt die Tafel wieder';
 
   var state = {
     active: false,
@@ -150,7 +155,7 @@
     stage.root.dataset.stageTheme = state.theme;
     stage.root.dataset.blank = state.blank ? 'true' : 'false';
     stage.root.dataset.focus = 'false';
-    stage.root.setAttribute('data-blank-hint', 'Bildschirm geleert – Taste B zeigt die Tafel wieder');
+    stage.root.setAttribute('data-blank-hint', BLANK_HINT);
     stage.root.style.setProperty('--user-scale', state.scale);
 
     var subject = board ? select.subject(store, board.subjectId) : null;
@@ -316,7 +321,11 @@
    */
   function openComposer(surface, options) {
     closeComposer(false);
-    if (!state.active) return null;
+    if (!state.active || !surface) return null;
+    // Auf einem geleerten Bildschirm wäre das Eingabefeld unsichtbar und
+    // bekäme keinen Fokus – die Tastatur hinge dann an einem Feld, das
+    // niemand sieht. Wer schreiben will, will die Tafel auch sehen.
+    if (state.blank) setBlank(false);
     var doc = surface.stage.doc;
     var board = currentBoard();
     if (!board) return null;
@@ -614,15 +623,82 @@
     return output.getSurface('overlay') || output.getSurface('preview');
   }
 
+  /* AltGr meldet Windows als Strg + Alt. Was damit entsteht (@, €, {, ~),
+     ist Text – eine Tastenkombination ist es nicht. */
+  function isAltGraph(event) {
+    if (event.getModifierState && event.getModifierState('AltGraph')) return true;
+    return !!(event.ctrlKey && event.altKey && !event.metaKey);
+  }
+
+  /** Alt + Buchstabe – gleich, welches Zeichen die Tastaturbelegung daraus macht. */
+  function isAltLetter(event, letter) {
+    if (!event.altKey || event.ctrlKey || event.metaKey) return false;
+    return event.code === 'Key' + letter.toUpperCase() || String(event.key).toLowerCase() === letter;
+  }
+
+  /** Ein druckbares Zeichen, mit dem ein Element beginnen kann. */
+  function isTextKey(event) {
+    if (typeof event.key !== 'string' || event.key.length !== 1 || event.key === ' ') return false;
+    if (event.metaKey) return false;
+    if ((event.ctrlKey || event.altKey) && !isAltGraph(event)) return false;
+    return true;
+  }
+
+  /* Tasten, die einen geleerten Bildschirm zurückholen: alles, womit man
+     schreiben oder die Tafel bedienen würde. Funktionstasten, Tabulator und
+     Umschalttasten bleiben außen vor – F5 soll weiterhin neu laden dürfen. */
+  var WAKE_KEYS = [' ', 'Spacebar', 'Enter', 'Escape', 'Backspace', 'Delete',
+    'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'];
+
+  /**
+   * Eine offene Eingabe hat die Tastatur – solange sie den Fokus wirklich
+   * hält. Hat sie ihn nie bekommen oder verloren, ohne sich zu schließen,
+   * wird sie übernommen. Sonst bliebe die Tafel für jede Taste gesperrt.
+   */
+  function composerHoldsKeyboard() {
+    if (!composer) return false;
+    var input = composer.input;
+    var doc = input.ownerDocument;
+    if (input.isConnected && doc && doc.activeElement === input) return true;
+    closeComposer(true);
+    return false;
+  }
+
   function handleKey(event, source) {
-    if (!state.active || composer) return;
+    if (!state.active) return;
     if (source !== 'window') {
       var route = BAO.app.currentRoute();
       if (route.path !== 'tafel' && !output.isOverlayOpen()) return;
-      if (isTyping(event)) return;
-      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      // Solange ein Dialog offen ist, gehört die Tastatur dem Dialog.
       var modalRoot = document.getElementById('modal-root');
       if (modalRoot && modalRoot.firstChild) return;
+    }
+
+    // Vollbild und Schwarzbild: Alt + F und Alt + B – auf jeder Fläche und
+    // auch dann, wenn der Cursor gerade in einem Feld der Steuerung steht.
+    if (isAltLetter(event, 'b')) { event.preventDefault(); toggleBlank(); return; }
+    if (isAltLetter(event, 'f')) {
+      event.preventDefault();
+      if (source === 'window') output.requestWindowFullscreen();
+      else if (output.isOverlayOpen()) output.toggleOverlayFullscreen();
+      else output.openOverlay();
+      return;
+    }
+
+    if (source !== 'window' && isTyping(event)) return;
+    if (composerHoldsKeyboard()) return;
+
+    var typed = isTextKey(event);
+    // Alle übrigen Kombinationen (Strg + Z, Alt + Ziffer …) gehören der App.
+    if ((event.ctrlKey || event.metaKey || event.altKey) && !typed) return;
+
+    // Geleerter Bildschirm: Die nächste Taste holt die Tafel zurück – und
+    // sonst nichts. So entsteht kein Element, das niemand gesehen hat.
+    if (state.blank) {
+      if (!typed && WAKE_KEYS.indexOf(event.key) < 0) return;
+      event.preventDefault();
+      setBlank(false);
+      return;
     }
 
     var step = event.shiftKey ? NUDGE * 4 : NUDGE;
@@ -656,29 +732,24 @@
         focusWanted = true;
         setScaleOf(selected.id, (selected.scale || 1) - 0.1);
         break;
-      case 'b': case 'B': toggleBlank(); break;
-      case 'f': case 'F':
-        if (source === 'window') output.requestWindowFullscreen();
-        else if (output.isOverlayOpen()) output.toggleOverlayFullscreen();
-        else output.openOverlay();
-        break;
       case 'Escape':
         if (state.selectedId) { select_(''); break; }
         if (source === 'window') { handled = false; break; }
         if (output.isOverlayOpen()) output.closeOverlay(); else handled = false;
         break;
       default:
-        // Einfach lostippen: Ein druckbares Zeichen öffnet die Eingabe.
-        if (event.key.length === 1 && event.key !== ' '
-          && !event.ctrlKey && !event.metaKey && !event.altKey) {
-          var surface = surfaceFor(source);
-          if (!surface) { handled = false; break; }
-          var made = openComposer(surface, freeSpot());
-          if (made) made.input.value = event.key;
-          else handled = false;
-        } else {
-          handled = false;
-        }
+        handled = false;
+    }
+
+    // Einfach lostippen: Jedes druckbare Zeichen, das oben nichts ausgelöst
+    // hat, öffnet die Eingabe – auch „b“ und „f“.
+    if (!handled && typed) {
+      var surface = surfaceFor(source);
+      var made = surface ? openComposer(surface, freeSpot()) : null;
+      if (made) {
+        made.input.value = event.key;
+        handled = true;
+      }
     }
     if (handled) event.preventDefault();
   }
@@ -708,10 +779,16 @@
     renderAll('scale');
   }
 
-  function toggleBlank() {
-    state.blank = !state.blank;
+  function setBlank(blank) {
+    blank = !!blank;
+    if (state.blank === blank) return;
+    // Eine offene Eingabe verschwände mit – sie wird vorher übernommen.
+    if (blank) closeComposer(true);
+    state.blank = blank;
     renderAll('blank');
   }
+
+  function toggleBlank() { setBlank(!state.blank); }
 
   function setOption(key, value) {
     return BAO.store.commit('Tafel-Einstellung geändert', function (draft) {
@@ -795,6 +872,7 @@
     setTheme: setTheme,
     setScale: setScale,
     toggleBlank: toggleBlank,
+    setBlank: setBlank,
     setOption: setOption,
     openComposer: openComposer,
     isComposing: isComposing,

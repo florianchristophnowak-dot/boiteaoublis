@@ -54,6 +54,693 @@ function section(title) { console.log('\n' + title); }
 
 const consoleErrors = [];
 
+/* ==========================================================================
+   Schutz vor Datenverlust
+   Ein beschädigter Bestand, ein voller Speicher oder zwei Fenster brauchen
+   einen eigenen, frischen Browserspeicher. Diese Abschnitte öffnen die App
+   deshalb jeweils in einem eigenen Profil – unabhängig vom großen Durchlauf.
+   ========================================================================== */
+const STATE_KEY = 'bao.state.v1';
+
+const appReady = (page) => page.waitForFunction(() => window.BAO && window.BAO.store && window.BAO.store.getState());
+
+async function openOwnApp(browser) {
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+  const errors = [];
+  const downloads = [];
+  const watch = (page) => {
+    page.on('pageerror', (error) => errors.push('pageerror: ' + error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push('console: ' + message.text());
+    });
+    page.on('download', (download) => downloads.push(download.suggestedFilename()));
+    return page;
+  };
+  const page = watch(await context.newPage());
+  await page.goto(appUrl);
+  await appReady(page);
+  return { context, page, errors, downloads, watch };
+}
+
+async function restartApp(page) {
+  await page.reload();
+  await appReady(page);
+  await page.waitForTimeout(300);
+}
+
+const storedRaw = (page) => page.evaluate((key) => localStorage.getItem(key), STATE_KEY);
+const holdReason = (page) => page.evaluate(() => { const hold = BAO.store.hold(); return hold ? hold.reason : ''; });
+const storageState = (page) => page.evaluate(() => BAO.store.storageInfo().state);
+const hasTerm = (page, term) => page.evaluate((word) => BAO.store.getState().lexemes.some((l) => l.term === word), term);
+const storedTerm = (page, term) => page.evaluate(([key, word]) =>
+  JSON.parse(localStorage.getItem(key)).lexemes.some((l) => l.term === word), [STATE_KEY, term]);
+
+/** Titel des obersten Dialogs – leer, wenn keiner offen ist. */
+const dialogTitle = (page) => page.evaluate(() => {
+  const titles = document.querySelectorAll('.modal h2');
+  return titles.length ? titles[titles.length - 1].textContent : '';
+});
+
+/** Legt einen Eintrag an; mit save wird er sofort abgelegt, sonst erst nach der üblichen Verzögerung. */
+const addTerm = (page, term, save) => page.evaluate(([word, now]) => {
+  BAO.store.commit('Test: ' + word, (draft) => {
+    draft.lexemes.push(BAO.schema.makeLexeme({ subjectId: 'sub_fr', groupId: 'grp_fr9b', term: word }));
+  });
+  if (now) BAO.store.flush();
+}, [term, save]);
+
+/** Ein Whiteboard mit so viel Handschrift, dass der Speicher sich spürbar füllt. */
+const addHeavyWhiteboard = (page, strokes) => page.evaluate((count) => {
+  const ctx = BAO.select.context(BAO.store.getState());
+  BAO.store.commit('Test: großes Whiteboard', (draft) => {
+    const board = BAO.schema.makeWhiteboard({ subjectId: ctx.subject.id, groupId: ctx.group.id, title: 'Groß' });
+    for (let i = 0; i < count; i++) {
+      const points = [];
+      for (let k = 0; k < 60; k++) {
+        points.push(
+          Math.round(((i % 40) * 30 + k * 0.8 + Math.sin(k / 5) * 8) * 10) / 10,
+          Math.round((Math.floor(i / 40) * 40 + Math.cos(k / 5) * 14) * 10) / 10,
+          Math.round((0.4 + 0.2 * Math.sin(k)) * 100) / 100);
+      }
+      board.strokes.push(BAO.schema.makeStroke({ tool: 'pen', points: points }));
+    }
+    draft.whiteboards.push(board);
+  }, { undoable: false });
+  BAO.store.flush();
+  return BAO.storage.usage().share;
+}, strokes);
+
+/* --- 14c. Tafel: Tastatur ------------------------------------------------- */
+async function checkBoardKeyboard(browser) {
+  section('14c. Tafel: lostippen, Alt + B und Alt + F');
+  const { context, page, errors } = await openOwnApp(browser);
+  await page.evaluate(() => {
+    BAO.app.setContext('sub_fr', 'grp_fr9b');
+    let id = '';
+    BAO.store.commit('Test: Tafel', (draft) => {
+      const board = BAO.schema.makeBoard({ title: 'Tasten', subjectId: 'sub_fr', groupId: 'grp_fr9b' });
+      draft.boards.push(board);
+      id = board.id;
+    });
+    BAO.app.go('tafel/' + id);
+  });
+  await page.waitForTimeout(500);
+  const texts = () => page.evaluate(() => BAO.board.entries().map((entry) => entry.text));
+  const session = () => page.evaluate(() => ({
+    blank: BAO.board.getState().blank,
+    composing: BAO.board.isComposing(),
+    overlay: BAO.output.isOverlayOpen()
+  }));
+  const typeWord = async (target, word) => {
+    await target.keyboard.type(word, { delay: 15 });
+    await target.keyboard.press('Enter');
+    await page.waitForTimeout(250);
+  };
+
+  // Der Fokus liegt auf der Seite, in keinem Feld – wie nach dem Öffnen der Tafel.
+  await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+  for (const word of ['bonjour', 'faire', 'Bien sûr']) await typeWord(page, word);
+  let seen = await texts();
+  let now = await session();
+  check('Wörter mit „b“ und „f“ am Anfang lassen sich lostippen',
+    ['bonjour', 'faire', 'Bien sûr'].every((word) => seen.includes(word)), seen.join(' | '));
+  check('Dabei wird weder der Bildschirm geleert noch das Vollbild geöffnet',
+    now.blank === false && now.overlay === false, JSON.stringify(now));
+
+  await page.keyboard.press('Alt+b');
+  await page.waitForTimeout(150);
+  now = await session();
+  check('Alt + B leert den Bildschirm; die Schaltfläche bietet „Tafel zeigen“ an',
+    now.blank === true && await page.locator('.stage-preview__bar button:has-text("Tafel zeigen")').count() === 1,
+    JSON.stringify(now));
+
+  const countBefore = (await texts()).length;
+  await page.keyboard.press('x');
+  await page.waitForTimeout(150);
+  now = await session();
+  check('Die nächste Taste zeigt die Tafel wieder, ohne ein Element anzulegen',
+    now.blank === false && now.composing === false && (await texts()).length === countBefore, JSON.stringify(now));
+  await typeWord(page, 'bleu');
+  check('Danach lässt sich sofort weiterschreiben', (await texts()).includes('bleu'), (await texts()).join(' | '));
+
+  // Ein geleerter Bildschirm sperrt die Tastatur nicht mehr: Die Schaltfläche holt die Tafel zurück.
+  await page.keyboard.press('Alt+b');
+  await page.waitForTimeout(150);
+  await page.click('.stage-preview__bar button:has-text("Tafel zeigen")');
+  await page.waitForTimeout(150);
+  await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+  await typeWord(page, 'fleur');
+  check('Auch nach „Tafel zeigen“ nimmt die Tafel Text an', (await texts()).includes('fleur'), (await texts()).join(' | '));
+
+  await page.keyboard.press('Alt+f');
+  await page.waitForTimeout(300);
+  check('Alt + F öffnet das Vollbild auf diesem Bildschirm', (await session()).overlay === true);
+  await typeWord(page, 'fou');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(250);
+  check('Im Vollbild lässt sich weiterschreiben; Esc schließt es',
+    (await texts()).includes('fou') && (await session()).overlay === false, (await texts()).join(' | '));
+
+  check('Die Schaltflächen nennen die neuen Tastenkombinationen',
+    await page.locator('button[title*="Alt + F"]').count() === 1 && await page.locator('button[title*="Alt + B"]').count() === 1);
+
+  const [beamer] = await Promise.all([
+    context.waitForEvent('page').catch(() => null),
+    page.evaluate(() => BAO.output.openWindow())
+  ]);
+  if (beamer) {
+    await beamer.waitForTimeout(400);
+    await beamer.bringToFront();
+    await beamer.mouse.click(20, 20);
+    await typeWord(beamer, 'bateau');
+    check('Auch im Beamerfenster beginnt ein Element mit „b“', (await texts()).includes('bateau'), (await texts()).join(' | '));
+    await beamer.keyboard.press('Alt+b');
+    await page.waitForTimeout(150);
+    const blanked = (await session()).blank;
+    await beamer.keyboard.press('b');
+    await page.waitForTimeout(150);
+    now = await session();
+    check('Im Beamerfenster leert Alt + B den Bildschirm; eine Taste zeigt die Tafel wieder',
+      blanked === true && now.blank === false && now.composing === false, JSON.stringify(now));
+    const hint = await beamer.evaluate(() => (document.querySelector('.stage__hint') || {}).textContent || '');
+    check('Die Hinweiszeile der Projektion nennt Alt + F und Alt + B',
+      hint.includes('Alt + F') && hint.includes('Alt + B'), hint);
+    await page.evaluate(() => BAO.output.closeWindow());
+  } else {
+    check('Beamerfenster für die Tafel konnte geöffnet werden', false, 'kein zweites Fenster erhalten');
+  }
+
+  check('keine Fehler bei der Tafel-Tastatur', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+/* --- 14d. Dialoge ----------------------------------------------------------- */
+async function checkDialogs(browser) {
+  section('14d. Dialoge: Tastatur und Rückfrage vor dem Verwerfen');
+  const { context, page, errors } = await openOwnApp(browser);
+  await page.evaluate(() => { BAO.app.setContext('sub_fr', 'grp_fr9b'); BAO.app.go('wortschatz'); });
+  await addTerm(page, 'zzz-probe', false);
+  await page.waitForTimeout(300);
+  const routePath = () => page.evaluate(() => BAO.app.currentRoute().path);
+  const dialogs = () => page.locator('.modal').count();
+  const guards = () => page.locator('.modal__guard').count();
+
+  await page.click('button:has-text("Neuer Eintrag")');
+  await page.waitForSelector('.modal');
+  const field = page.locator('.modal input[type="text"]').first();
+  await field.click();
+  await page.keyboard.type('bonjuor');
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(150);
+  check('Strg + Z im Feld eines Dialogs lässt den Bestand in Ruhe',
+    await hasTerm(page, 'zzz-probe') && await page.evaluate(() => BAO.store.canUndo()));
+  await page.locator('.modal__foot button').first().focus();
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(150);
+  check('Strg + Z wirkt auch von einer Schaltfläche des Dialogs aus nicht dahinter', await hasTerm(page, 'zzz-probe'));
+
+  await field.click();
+  await page.keyboard.type('salut');
+  await page.keyboard.press('Alt+9');
+  await page.keyboard.press('Control+k');
+  await page.waitForTimeout(200);
+  check('Alt + Ziffer und Strg + K wirken nicht hinter dem Dialog',
+    await routePath() === 'wortschatz' && await page.locator('.palette__input').count() === 0 && await dialogs() === 1,
+    await routePath());
+
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check('Esc schließt einen ausgefüllten Dialog nicht sofort, sondern fragt nach',
+    await dialogs() === 1 && await guards() === 1);
+  await page.keyboard.type('!');
+  await page.waitForTimeout(100);
+  check('Wer weiterschreibt, behält seine Eingabe; die Rückfrage verschwindet',
+    await guards() === 0 && (await field.inputValue()).endsWith('!'), await field.inputValue());
+
+  await page.mouse.click(8, 400);
+  await page.waitForTimeout(100);
+  await page.mouse.click(8, 400);
+  await page.waitForTimeout(100);
+  check('Ein Klick neben den Dialog fragt ebenfalls nach; ein zweiter Klick schließt ihn nicht',
+    await dialogs() === 1 && await guards() === 1);
+  await page.click('.modal__guard button[data-guard="keep"]');
+  await page.waitForTimeout(100);
+  check('„Weiter bearbeiten“ führt zurück in den Dialog',
+    await guards() === 0 && await page.evaluate(() => !!document.activeElement.closest('.modal')));
+
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(80);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  check('Esc, Esc verwirft die Eingaben', await dialogs() === 0
+    && await page.evaluate(() => !BAO.store.getState().lexemes.some((l) => l.term.includes('salut'))));
+
+  await page.click('button:has-text("Neuer Eintrag")');
+  await page.waitForSelector('.modal');
+  await page.locator('.modal input[type="text"]').first().fill('à jeter');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  await page.click('.modal__guard button[data-guard="discard"]');
+  await page.waitForTimeout(200);
+  check('„Verwerfen“ schließt den Dialog', await dialogs() === 0);
+
+  await page.click('button:has-text("Neuer Eintrag")');
+  await page.waitForSelector('.modal');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(200);
+  check('Ein unberührter Dialog schließt mit Esc sofort – wie bisher', await dialogs() === 0);
+
+  // Ohne Dialog gilt Strg + Z wieder dem Bestand – außer in einem Feld mit frischer Tipparbeit.
+  const search = page.locator('input[aria-label="Wortschatz durchsuchen"]');
+  await search.click();
+  await page.keyboard.type('abc');
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(200);
+  check('Strg + Z in einem Feld mit frischer Tipparbeit gehört dem Feld', await hasTerm(page, 'zzz-probe'));
+  await search.fill('');
+  await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(200);
+  check('Strg + Z außerhalb von Feldern macht wie bisher rückgängig', !(await hasTerm(page, 'zzz-probe')));
+  await page.keyboard.press('Control+y');
+  await page.waitForTimeout(200);
+  check('Strg + Y stellt wieder her', await hasTerm(page, 'zzz-probe'));
+  await page.keyboard.press('Alt+9');
+  await page.waitForTimeout(200);
+  check('Alt + Ziffer wechselt ohne Dialog wieder die Ansicht', await routePath() === 'daten', await routePath());
+
+  check('keine Fehler bei den Dialogen', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+/* --- 14e. Bestand beim Start --------------------------------------------- */
+async function checkStockAtStart(browser) {
+  section('14e. Beschädigter, teilweise unlesbarer und neuerer Bestand beim Start');
+
+  // Unlesbar: mitten im Schreiben abgebrochen
+  {
+    const { context, page, errors, downloads } = await openOwnApp(browser);
+    await addTerm(page, 'MERKER', true);
+    const planted = await page.evaluate((key) => {
+      const raw = localStorage.getItem(key);
+      const cut = raw.slice(0, Math.floor(raw.length * 0.6));
+      localStorage.setItem(key, cut);
+      return cut;
+    }, STATE_KEY);
+    await restartApp(page);
+    check('Unlesbarer Bestand: Die App hält an und fragt nach, statt zu überschreiben',
+      await holdReason(page) === 'corrupt' && (await dialogTitle(page)).includes('lässt sich nicht lesen')
+      && await storedRaw(page) === planted, await dialogTitle(page));
+    await page.keyboard.press('Escape');
+    await addTerm(page, 'NUR-HIER', true);
+    await page.waitForTimeout(450);
+    check('Die Rückfrage lässt sich nicht wegdrücken; bis zur Entscheidung wird nichts gespeichert',
+      (await dialogTitle(page)).includes('lässt sich nicht lesen') && await storedRaw(page) === planted);
+    check('Die Fußzeile sagt, dass das Speichern angehalten ist',
+      (await page.textContent('[data-bind="storage-state"]')).includes('angehalten'),
+      await page.textContent('[data-bind="storage-state"]'));
+    await page.click('.modal__foot button:has-text("Beschädigte Daten als Datei sichern")');
+    await page.waitForTimeout(400);
+    check('Die beschädigten Daten lassen sich als Datei sichern',
+      downloads.some((name) => /^boite-a-oublis_beschaedigt_.+\.txt$/.test(name)), downloads.join(', '));
+    await page.click('.modal__foot button:has-text("Neu beginnen")');
+    await page.waitForTimeout(500);
+    const aside = await page.evaluate(() => BAO.storage.listAside().map((copy) => BAO.storage.readAside(copy.key)));
+    check('„Neu beginnen“ legt die beschädigten Daten unverändert beiseite und speichert wieder',
+      await holdReason(page) === '' && aside.length === 1 && aside[0] === planted && await storageState(page) === 'ok',
+      String(aside.length));
+    await page.evaluate(() => BAO.app.go('daten'));
+    await page.waitForTimeout(400);
+    check('Unter „Daten“ steht der beiseitegelegte Stand zum Sichern und Löschen bereit',
+      await page.locator('[data-aside] button:has-text("Als Datei sichern")').count() === 1
+      && await page.locator('[data-aside] button:has-text("Löschen")').count() === 1);
+    await page.click('[data-aside] button:has-text("Löschen")');
+    await page.waitForSelector('.modal');
+    await page.click('.modal__foot button:has-text("Löschen")');
+    await page.waitForTimeout(400);
+    check('Der beiseitegelegte Stand lässt sich nach Rückfrage löschen',
+      await page.evaluate(() => BAO.storage.listAside().length) === 0 && await page.locator('[data-aside]').count() === 0);
+    await restartApp(page);
+    check('Der nächste Start verläuft wieder ohne Rückfrage',
+      await holdReason(page) === '' && await dialogTitle(page) === '' && await hasTerm(page, 'NUR-HIER'));
+    check('keine Fehler beim unlesbaren Bestand', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Unlesbar – und eine Sicherungsdatei tritt an die Stelle
+  {
+    const { context, page, errors } = await openOwnApp(browser);
+    await addTerm(page, 'AUS-DATEI', true);
+    const backup = await page.evaluate((key) => {
+      const file = JSON.stringify(BAO.backup.buildExport(BAO.store.getState()));
+      localStorage.setItem(key, '{"schemaVersion":3,"lexemes":[{"id":');
+      return file;
+    }, STATE_KEY);
+    await restartApp(page);
+    const startedFresh = !(await hasTerm(page, 'AUS-DATEI'));
+    const [chooser] = await Promise.all([
+      page.waitForEvent('filechooser'),
+      page.click('.modal__foot button:has-text("Sicherungsdatei einlesen")')
+    ]);
+    await chooser.setFiles({ name: 'sicherung.json', mimeType: 'application/json', buffer: Buffer.from(backup, 'utf8') });
+    await page.waitForSelector('.modal h2:has-text("Diese Sicherungsdatei einlesen?")');
+    await page.click('.modal__foot button:text-is("Einlesen")');
+    await page.waitForTimeout(600);
+    const restoredNow = await hasTerm(page, 'AUS-DATEI') && await holdReason(page) === '';
+    await restartApp(page);
+    check('Unlesbarer Bestand: Eine Sicherungsdatei tritt an seine Stelle und bleibt nach dem Neustart',
+      startedFresh && restoredNow && await hasTerm(page, 'AUS-DATEI')
+      && await holdReason(page) === '' && await dialogTitle(page) === '');
+    check('Die unlesbaren Daten liegen auch danach beiseite',
+      await page.evaluate(() => BAO.storage.listAside().length) === 1);
+    check('keine Fehler beim Einlesen der Sicherungsdatei', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Lesbar, aber nur nach Reparaturen
+  {
+    const { context, page, errors, downloads } = await openOwnApp(browser);
+    const planted = await page.evaluate((key) => {
+      BAO.store.flush();
+      const data = JSON.parse(localStorage.getItem(key));
+      data.lexemes = 'kaputt';
+      const raw = JSON.stringify(data);
+      localStorage.setItem(key, raw);
+      return raw;
+    }, STATE_KEY);
+    await restartApp(page);
+    check('Teilweise unlesbarer Bestand: Die App nennt die Reparaturen, bevor sie etwas überschreibt',
+      await holdReason(page) === 'repaired' && (await dialogTitle(page)).includes('teilweise beschädigt')
+      && await page.locator('.modal__body li').count() >= 1 && await storedRaw(page) === planted,
+      await dialogTitle(page));
+    await page.click('.modal__foot button:has-text("Erst ansehen")');
+    await page.waitForTimeout(300);
+    await addTerm(page, 'NUR-HIER', true);
+    await page.waitForTimeout(450);
+    check('„Erst ansehen“ lässt den Speicher unberührt; eine bleibende Meldung erinnert daran',
+      await storedRaw(page) === planted && await page.locator('.alarm button:has-text("Einzelheiten")').count() === 1);
+    await page.click('.alarm button:has-text("Einzelheiten")');
+    await page.waitForSelector('.modal');
+    await page.click('.modal__foot button:has-text("Unveränderten Stand als Datei sichern")');
+    await page.waitForTimeout(300);
+    check('Der unveränderte Stand lässt sich als Datei sichern',
+      downloads.some((name) => /^boite-a-oublis_unveraendert_.+\.json$/.test(name)), downloads.join(', '));
+    await page.click('.modal__foot button:has-text("Mit dem reparierten Bestand weiterarbeiten")');
+    await page.waitForTimeout(500);
+    const kept = await page.evaluate(() => BAO.storage.listAside().map((copy) => BAO.storage.readAside(copy.key)));
+    check('Weiterarbeiten speichert den reparierten Bestand und hebt den unveränderten auf',
+      await holdReason(page) === '' && kept.length === 1 && kept[0] === planted
+      && await storedRaw(page) !== planted && await page.locator('.alarm').count() === 0, String(kept.length));
+    await restartApp(page);
+    check('Danach startet die App ohne Rückfrage', await holdReason(page) === '' && await dialogTitle(page) === '');
+    check('keine Fehler beim reparierten Bestand', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Aus einer neueren Programmversion
+  {
+    const { context, page, errors, downloads } = await openOwnApp(browser);
+    const planted = await page.evaluate((key) => {
+      BAO.store.flush();
+      const data = JSON.parse(localStorage.getItem(key));
+      data.schemaVersion = 99;
+      data.zukunft = [{ id: 'z1', wert: 'bleibt' }];
+      const raw = JSON.stringify(data);
+      localStorage.setItem(key, raw);
+      return raw;
+    }, STATE_KEY);
+    await restartApp(page);
+    check('Neuerer Bestand: Die App öffnet ihn nur zum Ansehen und sagt das deutlich',
+      await holdReason(page) === 'newer' && (await dialogTitle(page)).includes('neueren Programmversion')
+      && await storedRaw(page) === planted, await dialogTitle(page));
+    await page.click('.modal__foot button:has-text("Bestand unverändert als Datei sichern")');
+    await page.waitForTimeout(300);
+    check('Neuerer Bestand: Er lässt sich unverändert als Datei sichern',
+      downloads.some((name) => /^boite-a-oublis_unveraendert_.+\.json$/.test(name)), downloads.join(', '));
+    await page.click('.modal__foot button:has-text("Verstanden, nur ansehen")');
+    await page.waitForTimeout(300);
+    await addTerm(page, 'NUR-HIER', true);
+    await page.evaluate(() => BAO.app.go('wortschatz'));
+    await page.waitForTimeout(450);
+    check('Neuerer Bestand: Arbeiten ändert nichts am Speicher; die Meldung bleibt stehen',
+      await storedRaw(page) === planted && (await page.textContent('.alarm')).includes('nichts gespeichert'));
+    await restartApp(page);
+    check('Neuerer Bestand: Auch nach dem Neustart ist er Zeichen für Zeichen derselbe',
+      await storedRaw(page) === planted && await holdReason(page) === 'newer');
+    check('keine Fehler beim neueren Bestand', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+}
+
+/* --- 14f. Voller Speicher ------------------------------------------------- */
+async function checkFullStorage(browser) {
+  section('14f. Voller Speicher');
+
+  // Die Sicherheitskopie vor dem Ersetzen passt nicht mehr in den Browserspeicher
+  {
+    const { context, page, errors, downloads } = await openOwnApp(browser);
+    const share = await addHeavyWhiteboard(page, 2700);
+    const result = await page.evaluate(async () => {
+      const fresh = BAO.schema.emptyState();
+      BAO.seed.fill(fresh);
+      BAO.store.replaceState(fresh, 'Alles zurückgesetzt');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return { safety: localStorage.getItem('bao.safety.v1') !== null, state: BAO.store.storageInfo().state };
+    });
+    await page.waitForTimeout(500);
+    check('Passt die Sicherheitskopie nicht mehr in den Speicher, wird der vorherige Stand eine Datei',
+      share > 0.5 && !result.safety && result.state === 'ok'
+      && downloads.some((name) => /^boite-a-oublis_vorheriger-stand_.+\.json$/.test(name)),
+      Math.round(share * 100) + ' % · ' + JSON.stringify(result) + ' · ' + downloads.join(', '));
+    check('Die App sagt, wo der vorherige Stand geblieben ist',
+      await page.locator('.toast:has-text("als Datei gesichert")').count() === 1);
+    check('keine Fehler beim Ersetzen mit vollem Speicher', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Ein kleiner Bestand bekommt seine Sicherheitskopie wie bisher im Browser
+  {
+    const { context, page, downloads } = await openOwnApp(browser);
+    const safety = await page.evaluate(async () => {
+      const fresh = BAO.schema.emptyState();
+      BAO.seed.fill(fresh);
+      BAO.store.replaceState(fresh, 'Alles zurückgesetzt');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return localStorage.getItem('bao.safety.v1') !== null;
+    });
+    await page.waitForTimeout(300);
+    check('Ist Platz, bleibt die Sicherheitskopie wie bisher im Browser – ohne Datei',
+      safety && downloads.length === 0, downloads.join(', '));
+    await context.close();
+  }
+
+  // Der Speicher läuft im laufenden Betrieb voll
+  {
+    const { context, page, errors, downloads } = await openOwnApp(browser);
+    await page.evaluate(() => { BAO.app.setContext('sub_fr', 'grp_fr9b'); BAO.app.go('whiteboard/wbd_fr_notes'); });
+    await page.waitForTimeout(500);
+    await page.evaluate(() => {
+      BAO.store.flush();
+      // Fremde Schlüssel füllen den Speicher bis zum Rand – wie ein Bestand, der zu groß geworden ist.
+      let n = 0;
+      [1024 * 1024, 1024].forEach((size) => {
+        const chunk = 'x'.repeat(size);
+        try { for (;;) localStorage.setItem('fremd.fill.' + (n++), chunk); } catch (error) { /* voll */ }
+      });
+    });
+    for (let i = 0; i < 40; i++) await addTerm(page, 'VOLL-' + i, i === 39);
+    await page.waitForTimeout(200);
+    const info = await page.evaluate(() => { const s = BAO.store.storageInfo(); return { state: s.state, kind: s.kind }; });
+    check('Voller Speicher: Eine bleibende Meldung sagt, dass nicht gespeichert wird',
+      info.state === 'error' && info.kind === 'quota'
+      && ((await page.textContent('#alarm-slot')) || '').includes('Speicher des Browsers ist voll')
+      && await page.locator('.alarm button:has-text("Sicherungsdatei erstellen")').count() === 1, JSON.stringify(info));
+    check('Die Fußzeile nennt den Stand in wenigen Worten',
+      (await page.textContent('[data-bind="storage-state"]')).includes('Nicht gespeichert'),
+      await page.textContent('[data-bind="storage-state"]'));
+
+    await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+    await page.keyboard.press('f');
+    await page.waitForTimeout(500);
+    check('Im Vollbild des Whiteboards bleibt die Meldung sichtbar',
+      await page.evaluate(() => {
+        const alarm = document.querySelector('.alarm');
+        if (!document.fullscreenElement || !alarm || !alarm.closest('.wb')) return false;
+        const box = alarm.getBoundingClientRect();
+        const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return !!(top && top.closest('.alarm'));
+      }));
+    await page.screenshot({ path: join(shotDir, 'speicher-voll-vollbild.png') });
+    await page.keyboard.press('f');
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: join(shotDir, 'speicher-voll.png') });
+
+    await page.click('.alarm button:has-text("Sicherungsdatei erstellen")');
+    await page.waitForTimeout(600);
+    check('Die Sicherungsdatei entsteht direkt aus der Meldung – auch bei vollem Speicher',
+      downloads.some((name) => /^boite-a-oublis_\d{4}-\d{2}-\d{2}_\d{4}\.json$/.test(name))
+      && (await page.textContent('.alarm')).includes('Sicherungsdatei erstellt'), downloads.join(', '));
+
+    await page.evaluate(() => {
+      Object.keys(localStorage).filter((key) => key.indexOf('fremd.fill.') === 0)
+        .forEach((key) => localStorage.removeItem(key));
+    });
+    await addTerm(page, 'WIEDER-PLATZ', true);
+    await page.waitForTimeout(200);
+    check('Ist wieder Platz, speichert die App von selbst und die Meldung verschwindet',
+      await storageState(page) === 'ok' && await page.locator('.alarm').count() === 0);
+    await restartApp(page);
+    check('Was bei vollem Speicher entstanden ist, ist danach gespeichert',
+      await hasTerm(page, 'VOLL-0') && await hasTerm(page, 'VOLL-39') && await hasTerm(page, 'WIEDER-PLATZ'));
+    check('keine Fehler bei vollem Speicher', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Früher Hinweis, bevor es so weit ist
+  {
+    const { context, page } = await openOwnApp(browser);
+    const share = await addHeavyWhiteboard(page, 3900);
+    await restartApp(page);
+    const first = await page.locator('.toast:has-text("gefüllt")').count();
+    await restartApp(page);
+    check('Ab etwa 80 % Belegung weist die App beim Start darauf hin – höchstens einmal am Tag',
+      share >= 0.8 && first === 1 && await page.locator('.toast:has-text("gefüllt")').count() === 0,
+      Math.round(share * 100) + ' %');
+    await context.close();
+  }
+}
+
+/* --- 14g. Zwei Fenster ---------------------------------------------------- */
+async function checkTwoWindows(browser) {
+  section('14g. Zwei Fenster mit demselben Bestand');
+  const { context, page: first, errors, watch } = await openOwnApp(browser);
+  const groupOf = (page) => page.evaluate(() => BAO.select.context(BAO.store.getState()).group.id);
+  const lookAt = (page) => page.evaluate(() => {
+    window.dispatchEvent(new Event('focus'));
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+  await first.evaluate(() => BAO.app.setContext('sub_en', 'grp_en10a'));
+  await addTerm(first, 'ERSTES-FENSTER', true);
+  const before = await storedRaw(first);
+  const second = watch(await context.newPage());
+  await second.goto(appUrl);
+  await appReady(second);
+  await second.waitForTimeout(300);
+  check('Ein zweites Fenster zu öffnen, ändert nichts am Speicher',
+    await storedRaw(first) === before && await hasTerm(second, 'ERSTES-FENSTER'));
+
+  await second.evaluate(() => BAO.app.setContext('sub_fr', 'grp_fr9b'));
+  await addTerm(second, 'ZWEITES-FENSTER', true);
+  await first.waitForFunction(() => BAO.store.getState().lexemes.some((l) => l.term === 'ZWEITES-FENSTER'), null, { timeout: 5000 })
+    .catch(() => null);
+  check('Was im zweiten Fenster gespeichert wird, erscheint im ersten – ohne Neuladen',
+    await hasTerm(first, 'ZWEITES-FENSTER'));
+  check('Jedes Fenster behält dabei sein Fach und seine Lerngruppe',
+    await groupOf(first) === 'grp_en10a' && await groupOf(second) === 'grp_fr9b',
+    await groupOf(first) + ' / ' + await groupOf(second));
+  await first.bringToFront();
+  await first.waitForTimeout(300);
+  check('Das erste Fenster sagt, dass es einen neuen Stand zeigt',
+    await first.locator('.toast:has-text("anderen Fenster")').count() === 1);
+
+  // Früher schrieb jedes Fenster beim Verdecken und Schließen seinen ganzen Stand zurück.
+  await first.evaluate(() => {
+    window.dispatchEvent(new Event('pagehide'));
+    window.dispatchEvent(new Event('beforeunload'));
+  });
+  check('Ein Fenster ohne eigene Änderungen überschreibt beim Schließen nichts',
+    await storedTerm(second, 'ZWEITES-FENSTER'));
+
+  await addTerm(first, 'WIEDER-ERSTES', true);
+  await second.waitForFunction(() => BAO.store.getState().lexemes.some((l) => l.term === 'WIEDER-ERSTES'), null, { timeout: 5000 })
+    .catch(() => null);
+  check('Auch umgekehrt kommt jede Änderung im anderen Fenster an',
+    await hasTerm(second, 'WIEDER-ERSTES') && await hasTerm(second, 'ZWEITES-FENSTER'));
+  const settled = await storedRaw(first);
+  await first.waitForTimeout(1200);
+  check('Die Fenster schreiben nicht im Kreis: Danach herrscht Ruhe', await storedRaw(first) === settled);
+
+  // Beide Fenster haben Ungespeichertes. Das erste ist „mitten im Schreiben“:
+  // Solange weitere Änderungen folgen, ist dort noch nichts abgelegt.
+  await first.evaluate(() => {
+    BAO.store.commit('Test: offen', (draft) => {
+      draft.lexemes.push(BAO.schema.makeLexeme({ subjectId: 'sub_fr', groupId: 'grp_fr9b', term: 'OFFEN-IM-ERSTEN' }));
+    });
+    window.__busy = setInterval(() => {
+      BAO.store.commit('Test: weitergeschrieben', (draft) => { draft.ui.probe = Date.now(); }, { undoable: false });
+    }, 60);
+  });
+  await addTerm(second, 'FERTIG-IM-ZWEITEN', true);
+  await first.waitForFunction(() => !!BAO.store.hold(), null, { timeout: 5000 }).catch(() => null);
+  await first.evaluate(() => clearInterval(window.__busy));
+  await first.waitForTimeout(450);
+  check('Haben beide Fenster geändert, fragt die App nach, statt zu überschreiben',
+    await holdReason(first) === 'conflict' && (await dialogTitle(first)).includes('Zwei Fenster')
+    && !(await storedTerm(second, 'OFFEN-IM-ERSTEN')) && await storedTerm(second, 'FERTIG-IM-ZWEITEN'),
+    await dialogTitle(first));
+  check('Der Fokus der Rückfrage liegt auf „Zusammenführen“ – ein versehentliches Enter verwirft nichts',
+    await first.evaluate(() => !!document.activeElement && document.activeElement.textContent === 'Zusammenführen'),
+    await first.evaluate(() => (document.activeElement && document.activeElement.textContent) || ''));
+  await lookAt(first);
+  await addTerm(second, 'NOCH-EINS-IM-ZWEITEN', true);
+  await first.waitForTimeout(400);
+  await lookAt(first);
+  await first.waitForTimeout(200);
+  check('Die Rückfrage bleibt stehen, auch wenn das andere Fenster weiterarbeitet',
+    await holdReason(first) === 'conflict' && (await dialogTitle(first)).includes('Zwei Fenster'),
+    await holdReason(first));
+  await first.click('.modal__foot button:text-is("Zusammenführen")');
+  await second.waitForFunction(() => BAO.store.getState().lexemes.some((l) => l.term === 'OFFEN-IM-ERSTEN'), null, { timeout: 5000 })
+    .catch(() => null);
+  const everything = ['OFFEN-IM-ERSTEN', 'FERTIG-IM-ZWEITEN', 'NOCH-EINS-IM-ZWEITEN'];
+  const merged = [];
+  for (const term of everything) merged.push(await hasTerm(first, term), await hasTerm(second, term), await storedTerm(first, term));
+  check('„Zusammenführen“ behält, was in beiden Fenstern entstanden ist',
+    merged.every(Boolean) && await holdReason(first) === '' && await dialogTitle(first) === '', merged.join(','));
+
+  // Dieselbe Lage, diesmal gilt der Stand des anderen Fensters
+  await first.evaluate(() => {
+    BAO.store.commit('Test: offen', (draft) => {
+      draft.lexemes.push(BAO.schema.makeLexeme({ subjectId: 'sub_fr', groupId: 'grp_fr9b', term: 'WIRD-VERWORFEN' }));
+    });
+    window.__busy = setInterval(() => {
+      BAO.store.commit('Test: weitergeschrieben', (draft) => { draft.ui.probe = Date.now(); }, { undoable: false });
+    }, 60);
+  });
+  await addTerm(second, 'GILT', true);
+  await first.waitForFunction(() => !!BAO.store.hold(), null, { timeout: 5000 }).catch(() => null);
+  await first.evaluate(() => clearInterval(window.__busy));
+  await first.click('.modal__foot button:text-is("Stand des anderen Fensters")');
+  await first.waitForTimeout(500);
+  check('„Stand des anderen Fensters“ übernimmt ihn und verwirft die eigenen Änderungen',
+    await hasTerm(first, 'GILT') && !(await hasTerm(first, 'WIRD-VERWORFEN')) && !(await storedTerm(first, 'WIRD-VERWORFEN'))
+    && await holdReason(first) === '');
+
+  // Das andere Fenster ist eine neuere Programmversion
+  const planted = await second.evaluate((key) => {
+    BAO.store.flush();
+    const data = JSON.parse(localStorage.getItem(key));
+    data.schemaVersion = 42;
+    const raw = JSON.stringify(data);
+    localStorage.setItem(key, raw);
+    return raw;
+  }, STATE_KEY);
+  await first.waitForFunction(() => !!BAO.store.hold(), null, { timeout: 5000 }).catch(() => null);
+  await first.waitForTimeout(200);
+  const foreignTitle = await dialogTitle(first);
+  await first.click('.modal__foot button:text-is("Später")').catch(() => null);
+  await addTerm(first, 'NACH-DEM-ANHALTEN', true);
+  await first.waitForTimeout(450);
+  check('Speichert ein Fenster mit neuerer Programmversion, hält dieses an und überschreibt nichts',
+    await holdReason(first) === 'foreign' && foreignTitle.includes('in einem anderen Fenster geändert')
+    && await storedRaw(first) === planted && await first.locator('.alarm button:has-text("Einzelheiten")').count() === 1,
+    foreignTitle);
+
+  check('keine Fehler mit zwei Fenstern', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
 async function run() {
   await mkdir(shotDir, { recursive: true });
   const browser = await playwright.chromium.launch();
@@ -2041,6 +2728,8 @@ async function run() {
       return note && !note.hidden ? note.textContent : '';
     });
     check('Formular weist auf den vorhandenen Eintrag hin', twin.includes('le stage'), twin);
+    // Das Formular ist ausgefüllt: Das erste Esc fragt nach, das zweite verwirft.
+    await page.keyboard.press('Escape');
     await page.keyboard.press('Escape');
     await page.waitForTimeout(150);
 
@@ -2487,6 +3176,13 @@ async function run() {
     await page.waitForTimeout(250);
     await page.screenshot({ path: join(shotDir, 'wortschatz-auswahl.png') });
   }
+
+  /* --- 14c bis 14g. Schutz vor Datenverlust -------------------------------- */
+  await checkBoardKeyboard(browser);
+  await checkDialogs(browser);
+  await checkStockAtStart(browser);
+  await checkFullStorage(browser);
+  await checkTwoWindows(browser);
 
   /* --- 15. Portable Einzeldatei -------------------------------------------- */
   section('15. Portable Einzeldatei (dist/boite-a-oublis.html)');

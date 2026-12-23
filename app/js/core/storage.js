@@ -59,19 +59,64 @@
     if (probe()) { try { window.localStorage.removeItem(key); } catch (err) { lastError = err; } }
   }
 
-  function loadState() {
-    var raw = read(KEY);
-    if (!raw) return null;
-    try { return JSON.parse(raw); }
-    catch (err) {
-      // Beschädigte Daten niemals stillschweigend überschreiben.
-      write(KEY + '.broken.' + Date.now(), raw);
-      lastError = err;
-      return null;
-    }
+  /* Der Bestand als Text, so wie er abgelegt ist. Der Speicher (store.js)
+     merkt sich, was er zuletzt gelesen oder geschrieben hat – steht hier
+     etwas anderes, hat ein anderes Fenster geschrieben. */
+  function readRaw() { return read(KEY); }
+
+  function writeRaw(raw) { return write(KEY, raw); }
+
+  function removeRaw() { remove(KEY); }
+
+  /* --- Beiseitegelegte Stände -----------------------------------------------
+     Ein Bestand, den diese Programmversion nicht unverändert übernehmen kann
+     (beschädigt, teilweise unlesbar, aus einer neueren Version), wird niemals
+     stillschweigend überschrieben. Bevor etwas an seine Stelle tritt, wandert
+     er unverändert unter einen eigenen Schlüssel – abrufbar unter „Daten“. */
+  var ASIDE_PREFIX = KEY + '.broken.';
+
+  function setAside(raw) {
+    var key = ASIDE_PREFIX + Date.now();
+    var result = write(key, raw);
+    if (!result.ok) delete memory[key];
+    return { ok: result.ok, key: key };
   }
 
-  function saveState(state) { return write(KEY, JSON.stringify(state)); }
+  function asideKeys() {
+    var keys = [];
+    if (probe()) {
+      try {
+        for (var i = 0; i < window.localStorage.length; i++) {
+          var key = window.localStorage.key(i);
+          if (key && key.indexOf(ASIDE_PREFIX) === 0) keys.push(key);
+        }
+      } catch (err) { lastError = err; }
+    } else {
+      Object.keys(memory).forEach(function (key) { if (key.indexOf(ASIDE_PREFIX) === 0) keys.push(key); });
+    }
+    return keys;
+  }
+
+  /** @returns {{key: string, savedAt: string, size: number}[]} – jüngster zuerst */
+  function listAside() {
+    return asideKeys().map(function (key) {
+      var stamp = Number(key.slice(ASIDE_PREFIX.length));
+      var raw = read(key) || '';
+      return {
+        key: key,
+        savedAt: isFinite(stamp) && stamp > 0 ? new Date(stamp).toISOString() : '',
+        size: raw.length
+      };
+    }).sort(function (a, b) { return a.savedAt < b.savedAt ? 1 : (a.savedAt > b.savedAt ? -1 : 0); });
+  }
+
+  function readAside(key) {
+    return key && key.indexOf(ASIDE_PREFIX) === 0 ? read(key) : null;
+  }
+
+  function removeAside(key) {
+    if (key && key.indexOf(ASIDE_PREFIX) === 0) remove(key);
+  }
 
   function saveSafetyCopy(state) {
     return write(SAFETY_KEY, JSON.stringify({ savedAt: new Date().toISOString(), state: state }));
@@ -81,6 +126,13 @@
     var raw = read(SAFETY_KEY);
     if (!raw) return null;
     try { return JSON.parse(raw); } catch (err) { return null; }
+  }
+
+  function hasSafetyCopy() {
+    // Bewusst am Speicher selbst gefragt: Was nur im Arbeitsspeicher liegt,
+    // weil das Schreiben misslang, überlebt das Schließen nicht.
+    if (!probe()) return SAFETY_KEY in memory;
+    try { return window.localStorage.getItem(SAFETY_KEY) !== null; } catch (err) { lastError = err; return false; }
   }
 
   function approximateSize() {
@@ -124,10 +176,16 @@
     KEY: KEY,
     isAvailable: probe,
     lastError: function () { return lastError; },
-    loadState: loadState,
-    saveState: saveState,
+    readRaw: readRaw,
+    writeRaw: writeRaw,
+    removeRaw: removeRaw,
+    setAside: setAside,
+    listAside: listAside,
+    readAside: readAside,
+    removeAside: removeAside,
     saveSafetyCopy: saveSafetyCopy,
     loadSafetyCopy: loadSafetyCopy,
+    hasSafetyCopy: hasSafetyCopy,
     approximateSize: approximateSize,
     usage: usage,
     dropSafetyCopy: dropSafetyCopy,

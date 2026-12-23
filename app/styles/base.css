@@ -215,6 +215,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
   padding: var(--sp-3) var(--sp-5) var(--sp-4); border-top: 1px solid var(--line);
   display: flex; gap: var(--sp-2); justify-content: flex-end; flex-wrap: wrap;
 }
+/* Rückfrage, bevor Eingaben verworfen werden – steht über den Schaltflächen. */
+.modal__guard {
+  display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap;
+  padding: var(--sp-3) var(--sp-5); border-top: 1px solid var(--line);
+  background: var(--danger-soft); font-size: var(--fs-sm);
+}
+.modal__guard-text { flex: 1 1 16rem; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
 /* --- Formular-Raster ---------------------------------------------------- */
