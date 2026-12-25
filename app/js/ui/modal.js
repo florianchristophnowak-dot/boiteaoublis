@@ -4,6 +4,10 @@
    Entscheidungen. Tastaturbedienung inklusive: Esc schließt, Enter in einem
    einzeiligen Feld bestätigt, Strg + Enter bestätigt von überall, der
    Tabulator bleibt im Dialog.
+
+   Wer in einem Dialog schon etwas eingetragen hat, verliert es nicht durch
+   ein versehentliches Esc oder einen Klick daneben: Der Dialog fragt erst
+   nach. Ein zweites Esc oder „Verwerfen“ schließt ihn dann wirklich.
    ========================================================================== */
 (function (BAO) {
   'use strict';
@@ -45,11 +49,26 @@
       .filter(function (el) { return el.offsetParent !== null || el === document.activeElement; });
   }
 
+  /* Felder, in denen Tipparbeit steckt. Suchfelder zählen nicht: Was dort
+     steht, filtert nur eine Liste und ist mit dem Dialog ohnehin erledigt. */
+  var WORK_TYPES = ['text', 'number', 'email', 'url', 'tel', 'password'];
+
+  function holdsTypedWork(node) {
+    if (!node || !node.tagName) return false;
+    if (node.isContentEditable || node.tagName === 'TEXTAREA') return true;
+    if (node.tagName !== 'INPUT') return false;
+    return WORK_TYPES.indexOf((node.getAttribute('type') || 'text').toLowerCase()) >= 0;
+  }
+
+  /** Ist gerade irgendein Dialog offen? Dann gehört ihm die Tastatur. */
+  function isOpen() { return openStack.length > 0; }
+
   /**
-   * open({ title, subtitle, body, actions, width, initialFocus, dismissable })
+   * open({ title, subtitle, body, actions, width, initialFocus, dismissable, guard })
    * actions: [{ label, value, kind: 'primary'|'danger'|'ghost', shortcut: 'enter' }]
    * Rückgabe: Promise mit dem Wert der gewählten Aktion (null bei Abbruch).
    * Ein Aktions-Handler kann false liefern, um den Dialog offen zu halten.
+   * guard: false schaltet die Rückfrage vor dem Verwerfen von Eingaben ab.
    */
   function open(config) {
     config = config || {};
@@ -112,6 +131,57 @@
         resolve(value);
       }
 
+      /* --- Eingaben vor dem Verwerfen schützen ------------------------------ */
+
+      var touched = false;        // In einem Feld wurde getippt.
+      var guardNode = null;       // die eingeblendete Rückfrage
+      var guardFocus = null;      // wohin der Fokus nach „Weiter bearbeiten“ zurückgeht
+
+      function hideGuard(refocus) {
+        if (!guardNode) return;
+        if (guardNode.parentNode) guardNode.parentNode.removeChild(guardNode);
+        guardNode = null;
+        if (refocus && guardFocus && guardFocus.isConnected && guardFocus.focus) {
+          try { guardFocus.focus(); } catch (err) { /* Fokusziel verschwunden */ }
+        }
+        guardFocus = null;
+      }
+
+      function showGuard() {
+        if (guardNode) return;
+        guardFocus = dialog.contains(document.activeElement) ? document.activeElement : null;
+        guardNode = h('div.modal__guard', { role: 'alert' },
+          h('span.modal__guard-text', {},
+            h('strong', { text: 'Eingaben verwerfen? ' }),
+            'Noch einmal Esc schließt den Dialog, ohne zu speichern.'),
+          h('button.btn.btn--sm', {
+            type: 'button', text: 'Weiter bearbeiten', dataset: { guard: 'keep' },
+            onclick: function () { hideGuard(true); }
+          }),
+          h('button.btn.btn--sm.btn--danger', {
+            type: 'button', text: 'Verwerfen', dataset: { guard: 'discard' },
+            onclick: function () { finish(null); }
+          })
+        );
+        dialog.insertBefore(guardNode, foot);
+      }
+
+      /** Esc oder ein Klick neben den Dialog. Mit Eingaben wird erst nachgefragt. */
+      function dismiss(byKeyboard) {
+        if (config.dismissable === false) return;
+        if (!touched || config.guard === false) { finish(null); return; }
+        // Das zweite Esc meint es ernst. Ein zweiter Klick daneben nicht:
+        // Ein Doppelklick ist schneller passiert als gedacht.
+        if (guardNode && byKeyboard) { finish(null); return; }
+        showGuard();
+      }
+
+      body.addEventListener('input', function (event) {
+        if (holdsTypedWork(event.target)) touched = true;
+        // Wer weiterschreibt, hat sich entschieden.
+        hideGuard(false);
+      });
+
       function choose(action) {
         if (action.onSelect) {
           var outcome = action.onSelect(api);
@@ -132,8 +202,7 @@
           event.preventDefault();
           event.stopPropagation();
           if (consumeEscape()) return;
-          if (config.dismissable === false) return;
-          finish(null);
+          dismiss(true);
           return;
         }
         if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
@@ -171,7 +240,7 @@
       });
 
       backdrop.addEventListener('mousedown', function (event) {
-        if (event.target === backdrop && config.dismissable !== false) finish(null);
+        if (event.target === backdrop) dismiss(false);
       });
 
       openStack.push(api);
@@ -210,6 +279,8 @@
       title: config.title || 'Eingabe',
       subtitle: config.subtitle,
       width: '460px',
+      // Ein einzelnes kurzes Feld ist schneller neu getippt als bestätigt.
+      guard: false,
       body: h('div.field', {}, config.label ? h('label', { text: config.label }) : null, input),
       actions: [
         { label: 'Abbrechen', value: null, kind: 'ghost' },
@@ -225,5 +296,8 @@
     });
   }
 
-  BAO.modal = { open: open, confirm: confirm, prompt: prompt, onEscape: onEscape, consumeEscape: consumeEscape };
+  BAO.modal = {
+    open: open, confirm: confirm, prompt: prompt, isOpen: isOpen,
+    onEscape: onEscape, consumeEscape: consumeEscape
+  };
 })(window.BAO = window.BAO || {});

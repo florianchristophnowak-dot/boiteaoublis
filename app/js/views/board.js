@@ -243,11 +243,20 @@
     if (listenerBound) return;
     listenerBound = true;
     BAO.board.subscribe(function (state, reason) {
+      if (reason === 'blank') { syncBlankButton(state); return; }
       if (reason !== 'select' || !refs.list || !refs.list.isConnected) return;
       util.$$('.belem', refs.list).forEach(function (row) {
         row.dataset.selected = row.dataset.itemId === state.selectedId ? 'true' : 'false';
       });
     });
+  }
+
+  /** Die Schaltfläche sagt, was sie als Nächstes tut – auch nach Alt + B. */
+  function syncBlankButton(session) {
+    var button = refs.blank;
+    if (!button || !button.isConnected) return;
+    button.textContent = session.blank ? 'Tafel zeigen' : 'Bildschirm leeren';
+    button.setAttribute('aria-pressed', session.blank ? 'true' : 'false');
   }
 
   /* --- Ansicht ------------------------------------------------------------------ */
@@ -316,18 +325,18 @@
           }
         }, ui.icon('beamer', 15), BAO.output.isWindowOpen() ? 'Fenster schließen' : 'Beamerfenster'),
         h('button.btn.btn--sm', {
-          type: 'button', title: 'Vollbild auf diesem Bildschirm (Taste F)',
+          type: 'button', title: 'Vollbild auf diesem Bildschirm (Alt + F)',
           onclick: function () {
             if (BAO.output.isOverlayOpen()) BAO.output.closeOverlay(); else BAO.output.openOverlay();
             app.scheduleRender();
           }
         }, ui.icon('focus', 15), BAO.output.isOverlayOpen() ? 'Vollbild beenden' : 'Vollbild'),
         h('span.spacer'),
-        h('button.btn.btn--sm', {
+        refs.blank = h('button.btn.btn--sm', {
           type: 'button', 'aria-pressed': session.blank ? 'true' : 'false',
           text: session.blank ? 'Tafel zeigen' : 'Bildschirm leeren',
-          title: 'Taste B',
-          onclick: function () { BAO.board.toggleBlank(); app.scheduleRender(); }
+          title: 'Bildschirm leeren oder wieder zeigen (Alt + B)',
+          onclick: function () { BAO.board.toggleBlank(); }
         })
       )
     );
@@ -342,11 +351,12 @@
         h('div.kv', {},
           h('dt', { text: 'Doppelklick' }), h('dd', { text: 'Element anlegen oder ändern' }),
           h('dt', { text: 'Ziehen' }), h('dd', { text: 'verschieben' }),
-          h('dt', { text: 'Tippen' }), h('dd', { text: 'öffnet die Eingabe' }),
+          h('dt', { text: 'Lostippen' }), h('dd', { text: 'legt ein Element an – mit jedem Buchstaben' }),
           h('dt', { text: '← ↑ ↓ →' }), h('dd', { text: 'ausgewähltes Element rücken' }),
           h('dt', { text: '+ −' }), h('dd', { text: 'Element größer / kleiner' }),
           h('dt', { text: 'Entf' }), h('dd', { text: 'von der Tafel nehmen' }),
-          h('dt', { text: 'B / F' }), h('dd', { text: 'leeren / Vollbild' })
+          h('dt', { text: 'Alt + B' }), h('dd', { text: 'Bildschirm leeren / wieder zeigen' }),
+          h('dt', { text: 'Alt + F' }), h('dd', { text: 'Vollbild' })
         )
       )
     );

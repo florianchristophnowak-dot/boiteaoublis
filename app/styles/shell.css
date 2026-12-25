@@ -5,9 +5,10 @@
 .shell {
   display: grid;
   grid-template-columns: var(--rail-w) minmax(0, 1fr);
-  grid-template-rows: var(--topbar-h) minmax(0, 1fr) var(--foot-h);
+  grid-template-rows: var(--topbar-h) auto minmax(0, 1fr) var(--foot-h);
   grid-template-areas:
     "topbar topbar"
+    "alarm  alarm"
     "rail   main"
     "foot   foot";
   height: 100vh;
@@ -57,6 +58,30 @@
   .btn__label { display: none; }
   .topbar__actions .kbd { display: none; }
   .ctx-select__label { display: none; }
+}
+
+/* --- Bleibende Meldung zum Speicher ---------------------------------------
+   Steht da, solange nicht gespeichert wird (voller Speicher, angehaltener
+   Speicher). Im Rahmen der App ein Streifen unter der Kopfzeile, der nichts
+   verdeckt; im Vollbild des Whiteboards schwebt sie oben rechts. */
+.alarm-slot { grid-area: alarm; min-width: 0; }
+.alarm-slot:empty { display: none; }
+.alarm {
+  display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--danger-soft); color: var(--ink);
+  border-bottom: 1px solid var(--danger); font-size: var(--fs-sm);
+}
+.alarm__text { flex: 1 1 24rem; min-width: 0; }
+.alarm__text strong { color: var(--danger); }
+.alarm__note { color: var(--ink-2); }
+.alarm__actions { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; }
+.alarm .btn:not(.btn--primary) { background: var(--surface); }
+:fullscreen > .alarm {
+  position: absolute; top: var(--sp-3); right: var(--sp-3); z-index: 6;
+  width: min(460px, calc(100% - 2 * var(--sp-3)));
+  border: 1px solid var(--danger); border-radius: var(--r-md); box-shadow: var(--shadow-2);
+  -webkit-user-select: text; user-select: text;
 }
 
 /* --- Navigationsleiste -------------------------------------------------- */
