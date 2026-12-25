@@ -26,7 +26,7 @@
   --stage-bg: #fbfaf7;
   --stage-ink: #10141a;
   --stage-ink-2: #39414e;
-  --stage-muted: #6d7684;
+  --stage-muted: #666f7d;      /* 4,9 : 1 auf dem Grund – Nebentexte bleiben am Beamer lesbar */
   --stage-line: #ded8ce;
   --stage-accent: #a8502c;
   --stage-de: #3d5b7a;

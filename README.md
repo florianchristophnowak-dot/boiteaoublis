@@ -53,6 +53,23 @@ oder unter Windows `serve.cmd`. Voraussetzung ist eine Node.js-Installation.
 Aktuelle Versionen von Chrome, Edge oder Firefox. Für das eigene Beamerfenster müssen Pop-ups für
 die Seite erlaubt sein – wird das Fenster blockiert, meldet die App das und bietet den Vollbildmodus an.
 
+### Finger, Tastatur, Vorleseprogramm, kleines Fenster
+
+* **Mit dem Finger:** Wo der Finger das Hauptzeigegerät ist – Tablet, Convertible im Tablet-Betrieb –,
+  werden Schaltflächen und Felder 44 px hoch, die kleinen Knöpfe der Zeilen 40 px, Kästchen 24 px. Mit Maus
+  oder Trackpad bleibt die Oberfläche so kompakt wie bisher. Die Leisten des Whiteboards wachsen nur
+  maßvoll mit, weil sie über der Schreibfläche liegen.
+* **Mit einem Vorleseprogramm:** Jedes Feld ist mit seiner Beschriftung verknüpft und heißt deshalb
+  „Zielwort oder Ausdruck“ statt wie sein Beispieltext. Einträge tragen die Sprache ihres Fachs, die
+  Übersetzung ist als Deutsch gekennzeichnet – *le stage* wird französisch ausgesprochen, *das Praktikum*
+  deutsch. Überschriften folgen ohne Sprung aufeinander, eine Leerstelle wird als „Leerstelle“ vorgelesen,
+  ein Element der Tafel heißt, wie es an der Tafel steht.
+* **Kontrast:** Alle Texte der Oberfläche und der projizierten Fläche erreichen im hellen wie im dunklen
+  Thema mindestens 4,5 : 1.
+* **Kleines Fenster:** Auf dem Laptop mit 1280 Bildpunkten Breite, mit aufgeklappter Seitenleiste oder
+  hochkant auf dem Tablet kürzen sich Kopfzeile und Leisten, statt sich zu überdecken. Auch auf Handybreite
+  ragt nichts über den Rand – gedacht ist die App aber für Laptop, Tablet und Beamer.
+
 ---
 
 ## 2. Der erste Unterrichtseinsatz in fünf Klicks
@@ -570,6 +587,7 @@ boite-a-oublis/
 │   │   ├── views.css             die einzelnen Ansichten
 │   │   ├── whiteboard.css        Whiteboard: Fläche, Werkzeugleisten, Tintenfarben
 │   │   ├── projection.css        Rahmen der Projektion in der Lehreransicht
+│   │   ├── touch.css             größere Trefferflächen, wo der Finger das Zeigegerät ist
 │   │   └── print.css             Wortliste und Vokabeltest auf dem Papier
 │   └── js/
 │       ├── core/                 util, storage, schema, migrations, store,
@@ -718,6 +736,10 @@ Fünf Abschnitte gelten dem Schutz vor Datenverlust, jeder mit eigenem, frischem
 Tastatur der Tafel (jeder Buchstabe ist Text, `Alt + B` und `Alt + F`), die Dialoge (Kürzel wirken nicht
 dahinter, Rückfrage vor dem Verwerfen), der Start mit unlesbarem, teilweise unlesbarem und neuerem
 Bestand, der volle Speicher und zwei Fenster mit demselben Bestand.
+Weitere Abschnitte prüfen das Vollbild (Meldungen, Schnellsuche und Dialoge bleiben sichtbar), die
+Genusfarben je Sprache, den CSV-Import und die Zugänglichkeit: verknüpfte Beschriftungen, die Abfolge der
+Überschriften, den Kontrast jedes Textes in beiden Themen, die Kopfzeile und die Leisten des Whiteboards
+bei mehreren Breiten und die Trefferflächen bei Bedienung mit dem Finger.
 Ein eigener Abschnitt prüft dieselben Abläufe zusätzlich in der portablen
 Einzeldatei `dist/boite-a-oublis.html` – dort lief einmal ein Einbettungsfehler auf, den der Quelltext
 nicht hatte. Bildschirmfotos landen in `tests/output/`.

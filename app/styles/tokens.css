@@ -44,13 +44,14 @@
   --surface-sunken: #efeae3;
   --ink: #1a1f28;
   --ink-2: #3c4553;
-  --muted: #6b7382;
+  --muted: #616976;          /* mindestens 4,5 : 1 auf allen hellen Flächen */
   --line: #e0d9d0;
   --line-strong: #cdc3b7;
 
   --brand: #1f4f6b;
   --brand-ink: #16394d;
   --brand-soft: #e3edf3;
+  --on-brand: #fff;          /* Schrift auf --brand, --danger und --ok */
   --accent: #c26240;
   --accent-soft: #f8e9e2;
 
@@ -65,11 +66,11 @@
   --st-new-soft: #e2f2ec;
   --st-active: #2464a8;
   --st-active-soft: #e5eefa;
-  --st-revisit: #9a6512;
+  --st-revisit: #936011;
   --st-revisit-soft: #f8eeda;
   --st-core: #5c4a99;
   --st-core-soft: #ece8f8;
-  --st-archived: #6b7382;
+  --st-archived: #616976;
   --st-archived-soft: #eceae7;
 
   /* --- Genus des Artikels (gleiche Bedeutung wie in der Projektion) */
@@ -98,6 +99,7 @@
   --brand: #7fb8d8;
   --brand-ink: #a9d2ea;
   --brand-soft: #1d2c37;
+  --on-brand: #10171d;       /* die kräftigen Töne sind hier hell – die Schrift darauf dunkel */
   --accent: #e2916d;
   --accent-soft: #33241d;
 
@@ -141,6 +143,7 @@
     --brand: #7fb8d8;
     --brand-ink: #a9d2ea;
     --brand-soft: #1d2c37;
+    --on-brand: #10171d;
     --accent: #e2916d;
     --accent-soft: #33241d;
     --focus: #63b3ed;

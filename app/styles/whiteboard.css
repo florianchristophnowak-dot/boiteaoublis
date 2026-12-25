@@ -118,7 +118,7 @@
   font: inherit; padding: 0;
 }
 .wb-tool:hover { background: var(--surface-sunken); color: var(--ink); }
-.wb-tool[aria-pressed="true"] { background: var(--brand); color: #fff; }
+.wb-tool[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
 .wb-tool:disabled { opacity: .4; cursor: default; }
 .wb-tool:disabled:hover { background: transparent; color: var(--ink-2); }
 .wb-tools__sep { height: 1px; background: var(--line); margin: 3px 4px; }
@@ -166,10 +166,23 @@
 }
 .wb-seg button + button { border-left: 1px solid var(--line); }
 .wb-seg button:hover { background: var(--surface-2); }
-.wb-seg button[aria-pressed="true"] { background: var(--brand); color: #fff; }
+.wb-seg button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
+
+/* Unterer Rand: links der Hinweis, rechts der Zoom. Die Zeile selbst fängt
+   nichts ab – geschrieben wird auch zwischen den beiden Leisten. */
+.wb-bottom {
+  position: absolute; left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); z-index: 2;
+  /* wrap-reverse: Wird es eng, rückt der Zoom über den Hinweis – die
+     Querachse läuft dabei von unten nach oben, „flex-start“ ist also unten. */
+  display: flex; flex-wrap: wrap-reverse; align-items: flex-start; justify-content: space-between;
+  gap: var(--sp-2) var(--sp-3); pointer-events: none;
+  container-type: inline-size;
+}
+.wb-bottom > * { pointer-events: auto; }
+.wb-bottom .wb-zoom, .wb-bottom .wb-hint { position: static; }
 
 .wb-zoom {
-  right: var(--sp-3); bottom: var(--sp-3); display: flex; align-items: center; gap: 2px;
+  display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none;
   padding: 4px; border-radius: var(--r-md);
 }
 .wb-zoom button {
@@ -181,20 +194,38 @@
 .wb-zoom__level { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
 
 .wb-hint {
-  left: var(--sp-3); bottom: var(--sp-3); display: flex; align-items: center; gap: var(--sp-3);
+  display: flex; align-items: center; gap: var(--sp-3); min-width: 0; flex: 0 1 auto;
   font-size: var(--fs-xs); color: var(--muted); border-radius: var(--r-pill); padding: 5px 12px;
   box-shadow: var(--shadow-1);
 }
-.wb-hint label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--ink-2); }
+.wb-hint span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-hint label {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--ink-2);
+  flex: none; white-space: nowrap;
+}
 .wb-hint input { margin: 0; }
 
+/* Maßgeblich ist die Breite der Schreibfläche, nicht die des Fensters: Mit
+   aufgeklappter Seitenleiste ist sie auch am großen Bildschirm schmal. */
+@container (max-width: 820px) {
+  .wb-hint span { display: none; }
+}
+@container (max-width: 500px) {
+  .wb-zoom .wb-zoom__fit, .wb-zoom .wb-zoom__reset { display: none; }
+}
+
 @media (max-width: 760px) {
-  .wb-tools { flex-direction: row; top: var(--sp-2); left: var(--sp-2); }
+  /* Passt die Reihe der Werkzeuge nicht in die Breite, lässt sie sich
+     seitlich schieben – abgeschnitten wird keines. */
+  .wb-tools {
+    flex-direction: row; top: var(--sp-2); left: var(--sp-2);
+    max-width: calc(100% - var(--sp-2) * 2); overflow-x: auto; overscroll-behavior: contain;
+  }
+  .wb-tool { flex: none; }
   .wb-tool { width: 36px; height: 36px; }
   .wb-tools__sep { width: 1px; height: auto; margin: 4px 3px; }
   .wb-options { top: 58px; left: var(--sp-2); right: var(--sp-2); max-width: none; }
-  .wb-hint span { display: none; }
-  .wb-zoom__fit, .wb-zoom__reset { display: none; }
+  .wb-bottom { left: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); }
 }
 
 /* --- Übersicht: Kacheln mit Vorschau -------------------------------------- */

@@ -1320,6 +1320,381 @@ async function checkCsvImport(browser) {
 }
 
 /* ==========================================================================
+   14l. Beschriftungen, Kontrast, schmale Bildschirme, Bedienung mit dem Finger
+   ========================================================================== */
+
+/** Läuft im Browser: alle Texte der Seite, deren Kontrast zum Grund unter dem Mindestwert liegt. */
+function lowContrastTexts(rootSelector) {
+  const parse = (value) => {
+    let m = /^rgba?\(([^)]+)\)$/.exec(value);
+    if (m) {
+      const p = m[1].split(/[,\s/]+/).filter(Boolean).map(Number);
+      return { r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1 };
+    }
+    m = /^color\(srgb ([^)]+)\)$/.exec(value);
+    if (m) {
+      const p = m[1].split(/[\s/]+/).filter(Boolean).map(Number);
+      return { r: p[0] * 255, g: p[1] * 255, b: p[2] * 255, a: p.length > 3 ? p[3] : 1 };
+    }
+    return { r: 0, g: 0, b: 0, a: 0 };
+  };
+  const over = (top, base) => ({
+    r: top.r * top.a + base.r * (1 - top.a), g: top.g * top.a + base.g * (1 - top.a),
+    b: top.b * top.a + base.b * (1 - top.a), a: 1
+  });
+  const backgroundOf = (el) => {
+    const layers = [];
+    for (let node = el; node; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.backgroundImage !== 'none') return null;          // Verläufe lassen sich so nicht beurteilen
+      const color = parse(style.backgroundColor);
+      if (color.a > 0) layers.push(color);
+      if (color.a >= 1) break;
+    }
+    let base = { r: 255, g: 255, b: 255, a: 1 };
+    for (let i = layers.length - 1; i >= 0; i--) base = over(layers[i], base);
+    return base;
+  };
+  const channel = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+  const luminance = (c) => 0.2126 * channel(c.r) + 0.7152 * channel(c.g) + 0.0722 * channel(c.b);
+  const ratio = (a, b) => { const x = luminance(a), y = luminance(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  const dimmed = (el) => {
+    for (let node = el; node; node = node.parentElement) {
+      if (Number(getComputedStyle(node).opacity) < 1 || node.disabled || node.getAttribute('aria-disabled') === 'true') return true;
+    }
+    return false;
+  };
+
+  const low = [];
+  let lowest = 99;
+  document.querySelectorAll(rootSelector + ' *').forEach((el) => {
+    const own = Array.prototype.some.call(el.childNodes, (n) => n.nodeType === 3 && n.textContent.trim());
+    if (!own) return;
+    const box = el.getBoundingClientRect();
+    const style = getComputedStyle(el);
+    if (!box.width || !box.height || style.visibility === 'hidden' || dimmed(el)) return;
+    if (el.closest('.visually-hidden, .skip-link, option')) return;
+    const background = backgroundOf(el);
+    if (!background) return;
+    const size = parseFloat(style.fontSize);
+    const large = size >= 24 || (size >= 18.66 && Number(style.fontWeight) >= 700);
+    const value = ratio(over(parse(style.color), background), background);
+    if (value < lowest) lowest = value;
+    if (value < (large ? 3 : 4.5)) {
+      low.push((el.className ? '.' + String(el.className).trim().split(/\s+/).join('.') : el.tagName.toLowerCase()) +
+        ' „' + el.textContent.trim().slice(0, 18) + '“ ' + value.toFixed(2));
+    }
+  });
+  return { low: low.slice(0, 5), count: low.length, lowest: Math.round(lowest * 100) / 100 };
+}
+
+async function checkAccessibility(browser) {
+  section('14l. Beschriftungen, Kontrast, schmale Bildschirme, Bedienung mit dem Finger');
+  const { context, page, errors } = await openOwnApp(browser);
+  const go = async (route) => { await page.evaluate((r) => BAO.app.go(r), route); await page.waitForTimeout(350); };
+  await page.evaluate(() => {
+    BAO.store.commit('Test: volle Ansicht, helles Thema', (draft) => {
+      draft.settings.simpleMode = false;
+      draft.settings.theme = 'light';
+    }, { undoable: false });
+    BAO.app.setContext('sub_fr', 'grp_fr9b');
+  });
+
+  // --- Felder tragen ihren Namen -------------------------------------------
+  await go('wortschatz');
+  await page.click('button:has-text("Neuer Eintrag")');
+  await page.waitForSelector('.modal');
+  const fields = await page.evaluate(() => {
+    const controls = Array.from(document.querySelectorAll('.modal input:not([type="hidden"]), .modal select, .modal textarea'));
+    const labelOf = (el) => (el.labels && el.labels.length ? el.labels[0].textContent.trim() : '');
+    const byLabel = (start) => controls.filter((el) => labelOf(el).indexOf(start) === 0)[0] || {};
+    return {
+      all: controls.length,
+      named: controls.filter(labelOf).length,
+      first: labelOf(controls[0]),
+      placeholder: controls[0].placeholder,
+      termLang: byLabel('Zielwort').lang,
+      germanLang: byLabel('Deutsch').lang,
+      described: !!document.querySelector('.modal [aria-describedby]') || !document.querySelector('.modal .field .hint')
+    };
+  });
+  check('im Eintragsdialog ist jedes Feld mit seiner Beschriftung verknüpft',
+    fields.all >= 15 && fields.named === fields.all, JSON.stringify(fields));
+  check('das erste Feld heißt „Zielwort oder Ausdruck“ – nicht wie sein Beispieltext',
+    fields.first === 'Zielwort oder Ausdruck' && fields.placeholder !== fields.first, JSON.stringify(fields));
+  check('das Zielwort trägt die Sprache des Fachs, die Übersetzung Deutsch',
+    fields.termLang === 'fr' && fields.germanLang === 'de', JSON.stringify(fields));
+  await page.click('.modal label:text-is("Beispielsatz")');
+  check('ein Klick auf die Beschriftung setzt die Schreibmarke ins Feld',
+    await page.evaluate(() => document.activeElement.tagName === 'INPUT' &&
+      document.activeElement.labels[0].textContent === 'Beispielsatz'));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  await go('satzanfaenge');
+  await page.click('button:has-text("Neuer Satzanfang")');
+  await page.waitForSelector('.modal');
+  const starterForm = await page.evaluate(() => {
+    const button = Array.from(document.querySelectorAll('.modal button')).filter((b) => b.textContent.indexOf('Leerstelle') >= 0)[0];
+    const controls = Array.from(document.querySelectorAll('.modal input:not([type="hidden"]), .modal select, .modal textarea'));
+    return {
+      button: !!button,
+      insideLabel: !!(button && button.closest('label')),
+      besideLabel: !!(button && button.parentElement.querySelector('label')),
+      named: controls.filter((el) => el.labels && el.labels.length).length,
+      all: controls.length
+    };
+  });
+  check('„Leerstelle einfügen“ steht neben der Beschriftung, nicht in ihr',
+    starterForm.button && !starterForm.insideLabel && starterForm.besideLabel, JSON.stringify(starterForm));
+  check('auch im Dialog für Satzanfänge ist jedes Feld verknüpft',
+    starterForm.all >= 4 && starterForm.named === starterForm.all, JSON.stringify(starterForm));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  await go('verwaltung');
+  await page.locator('button[title="Fach bearbeiten"]').first().click();
+  await page.waitForSelector('.modal');
+  const swatches = await page.evaluate(() => {
+    const group = document.querySelector('.modal [role="group"]');
+    const buttons = Array.from(document.querySelectorAll('.modal .color-swatch'));
+    const pressed = buttons.filter((b) => b.getAttribute('aria-pressed') === 'true')[0];
+    return {
+      group: group ? document.getElementById(group.getAttribute('aria-labelledby')).textContent : '',
+      names: buttons.map((b) => b.getAttribute('aria-label')),
+      ring: pressed ? getComputedStyle(pressed).boxShadow !== 'none' : false,
+      mark: pressed ? getComputedStyle(pressed, '::after').content : ''
+    };
+  });
+  check('die Farbwahl ist eine benannte Gruppe, jede Farbe hat ihren Namen',
+    swatches.group === 'Farbe' && swatches.names.length === 6 && new Set(swatches.names).size === 6 &&
+    swatches.names[0] === 'Blau', JSON.stringify(swatches));
+  check('die gewählte Farbe ist an Ring und Haken zu erkennen', swatches.ring && swatches.mark.indexOf('✓') >= 0,
+    JSON.stringify(swatches));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  // --- Aufbau für Vorleseprogramme -------------------------------------------
+  const outline = [];
+  for (const route of ['start', 'tafeln', 'tafel/brd_fr_stage', 'whiteboards', 'wortschatz', 'satzanfaenge',
+    'wortbanken', 'wortbank/bnk_fr_stage', 'projektion', 'verwaltung', 'daten']) {
+    await go(route);
+    const levels = await page.evaluate(() => Array.from(document.querySelectorAll('.main h1, .main h2, .main h3, .main h4'))
+      .filter((heading) => heading.getBoundingClientRect().width > 0 && !heading.closest('.bao-stage'))
+      .map((heading) => Number(heading.tagName.charAt(1))));
+    const jump = levels.some((level, i) => level - (i ? levels[i - 1] : 0) > 1);
+    if (jump || levels[0] !== 1) outline.push(route + ': ' + levels.join(''));
+  }
+  check('Überschriften beginnen bei Ebene 1 und überspringen keine Ebene', outline.length === 0, outline.join(' · '));
+
+  await go('tafel/brd_fr_stage');
+  const board = await page.evaluate(() => {
+    const list = document.querySelector('.main dl.kv');
+    const card = document.querySelector('.stage-preview .bcard');
+    return {
+      list: !!list && list.querySelectorAll('dt').length > 3 && list.querySelectorAll('dt').length === list.querySelectorAll('dd').length,
+      label: card.getAttribute('aria-label'),
+      description: card.getAttribute('aria-description') || '',
+      lang: card.querySelector('.bcard__text').lang
+    };
+  });
+  check('die Tastenübersicht der Tafel ist eine Liste aus Begriff und Erklärung', board.list, JSON.stringify(board));
+  check('ein Tafelelement heißt, wie es an der Tafel steht; die Bedienung steht in der Beschreibung',
+    board.label === null && /Pfeiltasten/.test(board.description), JSON.stringify(board));
+  check('der Text eines Tafelelements trägt die Sprache des Fachs', board.lang === 'fr', JSON.stringify(board));
+
+  await go('satzanfaenge');
+  const gap = await page.evaluate(() => {
+    const node = document.querySelector('.starter__text .gap');
+    const text = document.querySelector('.starter__text');
+    return node ? { role: node.getAttribute('role'), label: node.getAttribute('aria-label'), lang: text.lang } : null;
+  });
+  check('eine Leerstelle wird als „Leerstelle“ vorgelesen', !!gap && gap.role === 'img' && gap.label === 'Leerstelle',
+    JSON.stringify(gap));
+
+  await go('wortschatz');
+  const listLang = await page.evaluate(() => {
+    const term = document.querySelector('.lex__term');
+    return term ? term.lang : '';
+  });
+  check('Einträge der Liste tragen die Sprache des Fachs', listLang === 'fr', listLang);
+  await page.evaluate(() => { BAO.app.setContext('sub_en', 'grp_en10a'); BAO.app.go('wortschatz'); });
+  await page.waitForTimeout(350);
+  check('im Englischkurs ist es Englisch',
+    (await page.evaluate(() => { const term = document.querySelector('.lex__term'); return term ? term.lang : ''; })) === 'en');
+  await page.evaluate(() => { BAO.app.setContext('sub_fr', 'grp_fr9b'); });
+
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('.palette');
+  const palette = await page.evaluate(() => {
+    const node = document.querySelector('.palette');
+    return { role: node.getAttribute('role'), modal: node.getAttribute('aria-modal'), label: node.getAttribute('aria-label') };
+  });
+  check('die Schnellsuche meldet sich als Dialog mit Namen',
+    palette.role === 'dialog' && palette.modal === 'true' && palette.label === 'Schnellsuche', JSON.stringify(palette));
+  await page.keyboard.press('Escape');
+
+  // --- Kontrast ----------------------------------------------------------------
+  const contrast = [];
+  const contrastRoutes = ['start', 'wortschatz', 'satzanfaenge', 'tafel/brd_fr_stage', 'whiteboard/wbd_fr_notes',
+    'projektion', 'verwaltung', 'daten'];
+  for (const route of contrastRoutes) {
+    await go(route);
+    const found = await page.evaluate(lowContrastTexts, '.shell');
+    if (found.count) contrast.push(route + ': ' + found.low.join(', '));
+  }
+  check('im hellen Thema erreicht jeder Text der Oberfläche den Mindestkontrast (4,5 : 1)',
+    contrast.length === 0, contrast.join(' · '));
+  await go('tafel/brd_fr_stage');
+  const stageContrast = await page.evaluate(lowContrastTexts, '.stage-preview');
+  check('auch Kopf- und Nebentexte der projizierten Fläche erreichen ihn',
+    stageContrast.count === 0 && stageContrast.lowest >= 4.5, JSON.stringify(stageContrast));
+  await page.evaluate(() => BAO.store.commit('Test: dunkles Thema', (draft) => { draft.settings.theme = 'dark'; }, { undoable: false }));
+  const darkOn = await page.evaluate(() => {
+    const rgb = getComputedStyle(document.querySelector('.main')).backgroundColor.match(/\d+/g).map(Number);
+    return document.documentElement.dataset.theme === 'dark' && rgb[0] + rgb[1] + rgb[2] < 200;
+  });
+  check('eine geänderte Helligkeit gilt sofort, auch wenn sie nicht über den Knopf kommt', darkOn);
+  const dark = [];
+  for (const route of contrastRoutes) {
+    await go(route);
+    const found = await page.evaluate(lowContrastTexts, '.shell');
+    if (found.count) dark.push(route + ': ' + found.low.join(', '));
+  }
+  check('im dunklen Thema ebenso', darkOn && dark.length === 0, dark.join(' · '));
+  await page.evaluate(() => { BAO.toast.show('Gespeichert.', { kind: 'ok' }); BAO.toast.show('Fehlgeschlagen.', { kind: 'danger' }); });
+  await page.waitForSelector('.toast--danger');
+  const toasts = await page.evaluate(lowContrastTexts, '.toast-root');
+  check('auch Meldungen in Grün und Rot bleiben im dunklen Thema lesbar', toasts.count === 0 && toasts.lowest >= 4.5,
+    JSON.stringify(toasts));
+  await page.evaluate(() => BAO.store.commit('Test: helles Thema', (draft) => { draft.settings.theme = 'light'; }, { undoable: false }));
+
+  // --- Schmale Bildschirme -------------------------------------------------------
+  const overlap = (a, b) => page.evaluate(([first, second]) => {
+    const one = document.querySelector(first), two = document.querySelector(second);
+    if (!one || !two) return null;
+    const p = one.getBoundingClientRect(), q = two.getBoundingClientRect();
+    if (!p.width || !q.width) return false;
+    return p.left < q.right - 1 && q.left < p.right - 1 && p.top < q.bottom - 1 && q.top < p.bottom - 1;
+  }, [a, b]);
+
+  await go('whiteboard/wbd_fr_notes');
+  const bars = [];
+  for (const [width, height] of [[1440, 900], [1024, 768], [820, 1180], [390, 844]]) {
+    await page.setViewportSize({ width, height });
+    await page.waitForTimeout(200);
+    const state = await page.evaluate(() => {
+      const wb = document.querySelector('.wb').getBoundingClientRect();
+      const tools = document.querySelector('.wb-tools');
+      const last = tools.lastElementChild.getBoundingClientRect();
+      const box = tools.getBoundingClientRect();
+      return {
+        toolsInside: box.right <= wb.right + 1,
+        lastReachable: last.right <= box.right + 1 || tools.scrollWidth > tools.clientWidth,
+        zoomInside: document.querySelector('.wb-zoom').getBoundingClientRect().left >= wb.left,
+        checkbox: document.querySelector('.wb-hint input').getBoundingClientRect().width > 0
+      };
+    });
+    const clash = await overlap('.wb-hint', '.wb-zoom');
+    if (clash !== false || !state.toolsInside || !state.lastReachable || !state.zoomInside || !state.checkbox) {
+      bars.push(width + ': ' + JSON.stringify({ clash, ...state }));
+    }
+  }
+  check('am Whiteboard liegen Hinweis und Zoom bei keiner Breite übereinander, kein Werkzeug ist abgeschnitten',
+    bars.length === 0, bars.join(' · '));
+
+  const header = [];
+  for (const width of [1440, 1280, 1180, 1100, 900]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.waitForTimeout(150);
+    const state = await page.evaluate(() => {
+      const boxes = Array.from(document.querySelectorAll('.topbar__brand, .topbar__context > *, .topbar__actions'))
+        .map((node) => node.getBoundingClientRect()).filter((box) => box.width > 0);
+      let clash = false;
+      for (let i = 1; i < boxes.length; i++) if (boxes[i].left < boxes[i - 1].right - 1) clash = true;
+      const inner = Array.from(document.querySelectorAll('.ctx-select')).some((pill) =>
+        pill.querySelector('select').getBoundingClientRect().right > pill.getBoundingClientRect().right + 1);
+      return { clash, inner, wide: document.documentElement.scrollWidth > window.innerWidth };
+    });
+    if (state.clash || state.inner || state.wide) header.push(width + ': ' + JSON.stringify(state));
+  }
+  check('in der Kopfzeile schiebt sich bei keiner Breite etwas übereinander', header.length === 0, header.join(' · '));
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const phone = [];
+  for (const route of ['start', 'tafel/brd_fr_stage', 'verwaltung']) {
+    await go(route);
+    const cut = await page.evaluate(() => {
+      const limit = document.documentElement.clientWidth + 1;
+      return Array.from(document.querySelectorAll('.main .card, .main .dash__hero, .main .stage-preview, .main .ctrl-panel, .main .grp'))
+        .filter((node) => node.getBoundingClientRect().right > limit).length;
+    });
+    if (cut) phone.push(route + ': ' + cut);
+  }
+  check('auf Handybreite ragt keine Karte über den Rand', phone.length === 0, phone.join(' · '));
+  await page.setViewportSize({ width: 1400, height: 900 });
+
+  await go('wortbank/bnk_fr_stage');
+  const arrows = await page.evaluate(() => Array.from(document.querySelectorAll('.bsection__head .btn--icon'))
+    .map((button) => Math.round(button.getBoundingClientRect().width)));
+  check('Knöpfe mit nur einem Zeichen behalten ihre Breite', arrows.length >= 3 && Math.min.apply(null, arrows) >= 30,
+    arrows.join(' '));
+
+  check('14l: keine Fehler in der Konsole', errors.length === 0, errors.join(' | '));
+  await context.close();
+
+  // --- Bedienung mit dem Finger ---------------------------------------------------
+  const touch = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true, isMobile: true });
+  const tablet = await touch.newPage();
+  const touchErrors = [];
+  tablet.on('pageerror', (error) => touchErrors.push('pageerror: ' + error.message));
+  await tablet.goto(appUrl);
+  await appReady(tablet);
+  await tablet.evaluate(() => {
+    BAO.store.commit('Test: volle Ansicht', (draft) => { draft.settings.simpleMode = false; }, { undoable: false });
+    BAO.app.setContext('sub_fr', 'grp_fr9b');
+    BAO.app.go('wortschatz');
+  });
+  await tablet.waitForTimeout(350);
+  const sizes = await tablet.evaluate(() => {
+    const smallest = (selector) => {
+      const values = Array.from(document.querySelectorAll(selector)).map((node) => node.getBoundingClientRect())
+        .filter((box) => box.width > 0).map((box) => Math.round(Math.min(box.width, box.height)));
+      return values.length ? Math.min.apply(null, values) : 0;
+    };
+    return {
+      coarse: matchMedia('(pointer: coarse)').matches,
+      buttons: smallest('.view__actions .btn'),
+      rowButtons: smallest('.lex__actions .btn'),
+      filters: smallest('.filterbar .btn'),
+      fields: smallest('.toolbar input[type="search"], .toolbar select'),
+      boxes: smallest('.lex input[type="checkbox"]'),
+      rail: smallest('.rail__item'),
+      wide: document.documentElement.scrollWidth > window.innerWidth
+    };
+  });
+  check('mit dem Finger als Zeigegerät sind Schaltflächen und Felder mindestens 44 px hoch',
+    sizes.coarse && sizes.buttons >= 44 && sizes.fields >= 44 && sizes.rail >= 44, JSON.stringify(sizes));
+  check('kleine Knöpfe der Zeilen und die Filter messen mindestens 40 px, Kästchen 24 px',
+    sizes.rowButtons >= 40 && sizes.filters >= 40 && sizes.boxes >= 24 && !sizes.wide, JSON.stringify(sizes));
+  await tablet.evaluate(() => BAO.app.go('whiteboard/wbd_fr_notes'));
+  await tablet.waitForTimeout(400);
+  const pen = await tablet.evaluate(() => {
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const tools = box('.wb-tools'), options = box('.wb-options');
+    return {
+      tool: Math.round(box('.wb-tool').width),
+      swatch: Math.round(box('.wb-swatch').width),
+      apart: options.left >= tools.right
+    };
+  });
+  check('am Whiteboard wachsen Werkzeuge und Farben mit, die Leisten bleiben nebeneinander',
+    pen.tool >= 44 && pen.swatch >= 32 && pen.apart, JSON.stringify(pen));
+  check('14l: keine Fehler bei Fingerbedienung', touchErrors.length === 0, touchErrors.join(' | '));
+  await touch.close();
+}
+
+/* ==========================================================================
    Der große Durchlauf: Abschnitte 1 bis 14b bauen aufeinander auf und teilen
    sich einen Bestand – so, wie eine Lehrkraft die App nach und nach füllt.
    ========================================================================== */
@@ -1456,7 +1831,7 @@ async function checkMain(browser) {
   check('die neue Verwendung steht jetzt im Bestand', freeFunction.count === 13, String(freeFunction.count));
   check('der neue Satzanfang erscheint unter seiner Verwendung',
     await page.evaluate(() => Array.prototype.some.call(
-      document.querySelectorAll('.func-group__head h3'), (h) => h.textContent === 'eine Vermutung äußern')));
+      document.querySelectorAll('.func-group__head h2'), (h) => h.textContent === 'eine Vermutung äußern')));
 
   const gapForms = await page.evaluate(() => {
     const count = (text) => {
@@ -3865,6 +4240,7 @@ const PARTS = [
   ['14i', checkSmallFixes],
   ['14j', checkGenderByLanguage],
   ['14k', checkCsvImport],
+  ['14l', checkAccessibility],
   ['15', checkPortable]
 ];
 

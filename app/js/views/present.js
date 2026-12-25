@@ -204,7 +204,7 @@
 
   function levelCard(session) {
     var card = h('div.ctrl-card', {},
-      h('h3', {}, 'Unterstützungsstufe', h('span.spacer'),
+      h('h2', {}, 'Unterstützungsstufe', h('span.spacer'),
         h('span.chip.chip--outline', { text: 'Tasten 1 – 3' }))
     );
     var levels = h('div.levels');
@@ -267,7 +267,7 @@
     });
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Abschnitte', h('span.spacer'),
+      h('h2', {}, 'Abschnitte', h('span.spacer'),
         h('button.btn.btn--sm', {
           type: 'button',
           'aria-pressed': session.focusSectionId ? 'true' : 'false',
@@ -310,7 +310,7 @@
 
     var loopId = 'auto_loop';
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Automatisches Weiterschalten'),
+      h('h2', {}, 'Automatisches Weiterschalten'),
       h('div.stack.stack--tight', {},
         presets,
         h('div.row', {},
@@ -374,7 +374,7 @@
     });
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Live-Hilfe', h('span.spacer'),
+      h('h2', {}, 'Live-Hilfe', h('span.spacer'),
         session.live.length
           ? h('button.btn.btn--sm', {
             type: 'button', text: 'Alle entfernen', onclick: function () { BAO.session.clearLive(); }
@@ -397,7 +397,7 @@
   function appearanceCard(session) {
     var scaleValue = h('span.chip', { text: Math.round(session.scale * 100) + ' %' });
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Darstellung am Beamer'),
+      h('h2', {}, 'Darstellung am Beamer'),
       h('div.stack.stack--tight', {},
         h('div.row', {},
           h('span.label', { text: 'Schrift' }),
@@ -634,8 +634,8 @@
       liveCard(session, ctx, bank),
       appearanceCard(session),
       h('div.ctrl-card', {},
-        h('h3', {}, 'Tastenkürzel'),
-        h('div.kv', {},
+        h('h2', {}, 'Tastenkürzel'),
+        h('dl.kv', {},
           h('dt', { text: '← →' }), h('dd', { text: 'blättern' }),
           h('dt', { text: 'Leertaste' }), h('dd', { text: 'Automatik an/aus' }),
           h('dt', { text: '1 2 3' }), h('dd', { text: 'Unterstützungsstufe' }),

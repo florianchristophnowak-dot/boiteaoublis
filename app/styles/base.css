@@ -59,10 +59,7 @@ a { color: var(--brand); }
 .btn:active { transform: translateY(1px); }
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
 
-.btn--primary { background: var(--brand); border-color: var(--brand); color: #fff; }
-:root[data-theme="dark"] .btn--primary,
-:root[data-theme="auto"] .btn--primary { color: #10171d; }
-@media (prefers-color-scheme: light) { :root[data-theme="auto"] .btn--primary { color: #fff; } }
+.btn--primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
 .btn--primary:hover { background: var(--brand-ink); border-color: var(--brand-ink); }
 
 .btn--ghost { background: transparent; border-color: transparent; color: var(--ink-2); }
@@ -70,20 +67,16 @@ a { color: var(--brand); }
 .btn--danger { border-color: var(--danger); color: var(--danger); background: transparent; }
 .btn--danger:hover { background: var(--danger-soft); }
 .btn--sm { min-height: 30px; padding: 0 var(--sp-2); font-size: var(--fs-sm); border-radius: var(--r-sm); }
-.btn--icon { padding: 0; width: var(--hit); }
+/* Ein Knopf, der nur ein Zeichen trägt, behält seine Breite – auch wenn die
+   Zeile eng wird. Sonst schrumpft er auf die Breite des Zeichens. */
+.btn--icon { padding: 0; width: var(--hit); flex: none; }
 .btn--icon.btn--sm { width: 30px; }
 .btn--wide { width: 100%; }
-
-/* Mit dem Finger bedient (Tablet, interaktive Tafel): Kleine Knöpfe und
-   Kästchen bekommen eine Trefferfläche, die man nicht verfehlt. */
-@media (pointer: coarse) {
-  .btn--sm { min-height: 36px; padding: 0 var(--sp-3); }
-  .btn--icon.btn--sm { width: 38px; padding: 0; }
-  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
-}
+/* Die Maße für die Bedienung mit dem Finger stehen in touch.css. */
 .btn[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
 
-.ico { font-size: 1.05em; line-height: 1; }
+/* Symbole sind gezeichnet, keine Schriftzeichen: Sie sehen auf jedem Gerät gleich aus. */
+.ico { flex: none; display: block; }
 .kbd, kbd {
   font-family: var(--font-mono); font-size: .68rem; color: var(--muted);
   border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
@@ -92,7 +85,7 @@ a { color: var(--brand); }
 
 /* --- Formularelemente --------------------------------------------------- */
 .field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.field > label, .label {
+.field > label, .field__head > label, .label {
   font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2);
 }
 .field .hint { font-size: var(--fs-xs); color: var(--muted); }
@@ -182,8 +175,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
   box-shadow: var(--shadow-2); font-size: var(--fs-sm);
   animation: toast-in .16s ease-out;
 }
-.toast--danger { background: var(--danger); color: #fff; }
-.toast--ok { background: var(--ok); color: #fff; }
+.toast--danger { background: var(--danger); color: var(--on-brand); }
+.toast--ok { background: var(--ok); color: var(--on-brand); }
 .toast__text { flex: 1 1 auto; }
 .toast .btn {
   background: transparent; border-color: currentColor; color: inherit;

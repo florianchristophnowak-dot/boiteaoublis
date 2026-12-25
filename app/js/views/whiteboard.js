@@ -253,6 +253,9 @@
     var options = h('div.wb-options', { role: 'toolbar', 'aria-label': 'Einstellungen des Werkzeugs' });
     var zoom = h('div.wb-zoom', { role: 'toolbar', 'aria-label': 'Ansicht' });
     var hint = h('div.wb-hint');
+    // Hinweis und Zoom teilen sich den unteren Rand: Reicht der Platz nicht,
+    // kürzt sich der Hinweis – übereinander liegen die beiden Leisten nie.
+    var bottom = h('div.wb-bottom', {}, hint, zoom);
 
     function renderRail() {
       util.clear(rail);
@@ -350,7 +353,7 @@
       }
     });
 
-    return [rail, options, zoom, hint];
+    return [rail, options, bottom];
   }
 
   function countLabel(n) { return n + ' ' + util.plural(n, 'Strich', 'Striche'); }

@@ -28,13 +28,13 @@
 .tile--add:hover { color: var(--brand); border-color: var(--brand); }
 
 .fav {
-  background: none; border: 0; cursor: pointer; color: var(--line-strong);
+  background: none; border: 0; cursor: pointer; color: var(--muted);
   font-size: 1.15rem; line-height: 1; padding: 2px; border-radius: var(--r-sm);
 }
 .fav[aria-pressed="true"] { color: var(--st-revisit); }
 
 /* --- Startansicht ------------------------------------------------------- */
-.dash { display: grid; gap: var(--sp-5); }
+.dash { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
 .dash__hero {
   display: flex; gap: var(--sp-5); align-items: center; flex-wrap: wrap;
   padding: var(--sp-5); border-radius: var(--r-lg);
@@ -49,7 +49,7 @@
 .stat__value { font-family: var(--font-display); font-size: var(--fs-2xl); font-weight: 650; line-height: 1; }
 .stat__label { font-size: var(--fs-xs); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 
-.section { display: grid; gap: var(--sp-3); }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
 .section__head { display: flex; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; }
 .section__head h2 { font-size: var(--fs-xl); }
 .section__head .sub { color: var(--muted); font-size: var(--fs-sm); }
@@ -131,10 +131,10 @@
 /* --- Satzanfänge -------------------------------------------------------- */
 .func-group { margin-bottom: var(--sp-5); }
 .func-group__head {
-  display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2);
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin-bottom: var(--sp-2);
   padding-bottom: var(--sp-2); border-bottom: 2px solid var(--line);
 }
-.func-group__head h3 { font-size: var(--fs-lg); }
+.func-group__head h2 { font-size: var(--fs-lg); }
 .func-group__head .spacer { flex: 1 1 auto; }
 .starter {
   display: flex; align-items: center; gap: var(--sp-3);
@@ -160,7 +160,7 @@
 
 /* --- Wortbank-Editor ---------------------------------------------------- */
 .bank-editor { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--sp-4); align-items: start; }
-@media (max-width: 1100px) { .bank-editor { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .bank-editor { grid-template-columns: minmax(0, 1fr); } }
 
 .bank-sections { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bsection {
@@ -191,6 +191,7 @@
 .bitem__actions { display: flex; gap: 2px; opacity: .4; }
 .bitem:hover .bitem__actions { opacity: 1; }
 
+.picker .card__head h2 { font-size: var(--fs-lg); }
 .picker { position: sticky; top: var(--sp-4); display: flex; flex-direction: column;
   max-height: calc(100vh - var(--topbar-h) - var(--foot-h) - var(--sp-6)); }
 .picker__list { overflow: auto; padding: var(--sp-2); display: flex; flex-direction: column; gap: 4px; }
@@ -205,7 +206,7 @@
 
 /* --- Vorführ-/Steuerungsansicht ----------------------------------------- */
 .present { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--sp-4); align-items: start; }
-@media (max-width: 1100px) { .present { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .present { grid-template-columns: minmax(0, 1fr); } }
 
 .stage-preview {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
@@ -218,8 +219,8 @@
 
 .ctrl-panel { display: flex; flex-direction: column; gap: var(--sp-3); }
 .ctrl-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--sp-3); }
-.ctrl-card h3 { font-size: var(--fs-md); margin-bottom: var(--sp-2); display: flex; align-items: center; gap: var(--sp-2); }
-.ctrl-card h3 .spacer { flex: 1 1 auto; }
+.ctrl-card h2 { font-size: var(--fs-md); margin-bottom: var(--sp-2); display: flex; align-items: center; gap: var(--sp-2); }
+.ctrl-card h2 .spacer { flex: 1 1 auto; }
 
 .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-1); }
 .level-btn {
@@ -275,18 +276,30 @@
 .live-item__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* --- Verwaltung --------------------------------------------------------- */
+/* Farbwahl im Fach-Dialog: Die gewählte Farbe trägt Ring und Haken –
+   erkennbar auch ohne Farbensehen. */
+.color-swatch, .color-swatch[aria-pressed="true"] { color: #fff; font-weight: 700; }
+.color-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+.color-swatch[aria-pressed="true"]::after { content: "✓"; }
+
 .tree { display: flex; flex-direction: column; gap: var(--sp-3); }
 .tree__subject { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+/* Der Kopf eines Fachs trägt dessen helle Farbe – im hellen wie im dunklen
+   Thema. Die Schrift darauf ist deshalb immer dunkel, gleich welches Thema gilt. */
 .tree__subjectHead {
   display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4);
-  border-bottom: 1px solid var(--line); background: var(--subject-soft);
+  border-bottom: 1px solid var(--line); background: var(--subject-soft); color: #1b2230;
 }
 .tree__subjectHead h2 { font-size: var(--fs-lg); color: var(--subject-color); }
+.tree__subjectHead .hint { color: #4d5563; }
+.tree__subjectHead .btn--ghost { color: #39414e; }
+.tree__subjectHead .btn--ghost:hover { background: rgba(16, 20, 26, .08); }
 .tree__groups { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
 .grp {
   border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); background: var(--surface-2);
 }
-.grp__head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.grp__head { display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; }
+.grp__actions { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; flex-wrap: wrap; }
 .grp__name { font-family: var(--font-display); font-weight: 650; font-size: var(--fs-lg); }
 .grp__units { display: flex; flex-direction: column; gap: 4px; margin-top: var(--sp-3); padding-left: var(--sp-3);
   border-left: 2px solid var(--line); }
@@ -304,7 +317,7 @@
   text-align: center; color: var(--muted); background: var(--surface-2);
 }
 .dropzone.is-over { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); }
-.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px var(--sp-4); font-size: var(--fs-sm); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px var(--sp-4); font-size: var(--fs-sm); margin: 0; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
 .import-preview { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
@@ -331,8 +344,6 @@ table.mini tr:last-child td { border-bottom: 0; }
 .tag-input .chip button { border: 0; background: none; cursor: pointer; color: inherit; padding: 0 0 0 2px; font-size: 1rem; line-height: 1; }
 
 /* --- Virtuelle IPA-Tastatur ---------------------------------------------- */
-.ipa-field > label { display: flex; align-items: center; gap: var(--sp-2); }
-.ipa-field > label .btn { margin-left: auto; font-weight: 550; }
 .ipa-field input {
   font-family: "Segoe UI", "DejaVu Sans", "Charis SIL", "Doulos SIL", system-ui, sans-serif;
   font-size: var(--fs-lg);
@@ -349,9 +360,8 @@ table.mini tr:last-child td { border-bottom: 0; }
 }
 .ipa-board__tabs { display: flex; gap: 4px; flex-wrap: wrap; }
 .ipa-board__tabs .btn[aria-selected="true"] {
-  background: var(--brand); border-color: var(--brand); color: #fff;
+  background: var(--brand); border-color: var(--brand); color: var(--on-brand);
 }
-:root[data-theme="dark"] .ipa-board__tabs .btn[aria-selected="true"] { color: #10171d; }
 
 .ipa-board__groups { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ipa-group__label {
@@ -383,10 +393,8 @@ table.mini tr:last-child td { border-bottom: 0; }
 }
 
 /* Feld mit Knopf in der Beschriftungszeile (Leerstelle, IPA-Tastatur …) */
-.field--action > label,
-.ipa-field > label { display: flex; align-items: center; gap: var(--sp-2); }
-.field--action > label .btn,
-.ipa-field > label .btn { margin-left: auto; font-weight: 550; }
+.field__head { display: flex; align-items: center; gap: var(--sp-2); }
+.field__head .btn { margin-left: auto; font-weight: 550; }
 
 /* --- Bedienung ohne Maus -------------------------------------------------- */
 /* Ohne Maus gibt es kein „Darüberfahren“: Die Aktionen der Zeilen sind dann
@@ -399,4 +407,9 @@ table.mini tr:last-child td { border-bottom: 0; }
 @media (max-width: 640px) {
   .toolbar { position: static; }
   .toolbar input[type="search"] { min-width: 0; }
+  /* Zeilen brechen um, statt über den Rand zu laufen. */
+  .tree__subjectHead, .unit-row, .bitem { flex-wrap: wrap; }
+  .bitem__kind { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dash__heroActions .btn { white-space: normal; text-align: left; padding-top: 6px; padding-bottom: 6px; max-width: 100%; }
+  .func-group__head .hint { flex: 1 1 100%; }
 }

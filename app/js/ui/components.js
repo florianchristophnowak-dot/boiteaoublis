@@ -248,6 +248,8 @@
       if (GAP_MATCH.test(part)) {
         var span = doc.createElement('span');
         span.className = 'gap';
+        // Eine Linie ohne Text: Erst als „Bild“ wird ihre Beschriftung vorgelesen.
+        span.setAttribute('role', 'img');
         span.setAttribute('aria-label', 'Leerstelle');
         span.textContent = ' ';
         fragment.appendChild(span);
@@ -284,8 +286,44 @@
     return node;
   }
 
+  /* --- Beschriftungen ----------------------------------------------------------
+     Jede Beschriftung gehört zu ihrem Feld: Vorleseprogramme nennen dann den
+     Namen des Feldes statt seines Platzhalters, und ein Klick auf die
+     Beschriftung setzt den Cursor hinein. */
+
+  function linkLabel(label, control) {
+    if (!label || !control) return;
+    if (!control.id) control.id = util.uid('fld');
+    label.setAttribute('for', control.id);
+  }
+
+  /**
+   * Verknüpft in einem Teil der Seite die Beschriftungen, die noch frei
+   * stehen: mit dem einzigen Feld daneben – oder, wo mehrere Bedienelemente
+   * unter einer Beschriftung stehen (Farbauswahl, Tabelle), als Name der Gruppe.
+   */
+  function linkLabels(root) {
+    if (!root) return;
+    util.$$('.field', root).forEach(function (field) {
+      var label = util.$$('label', field).filter(function (node) {
+        return node.parentNode === field || (node.parentNode.parentNode === field && node.parentNode.className === 'field__head');
+      })[0];
+      if (!label || label.getAttribute('for') || label.id) return;
+      if (label.querySelector('input, select, textarea')) return;      // umschließt sein Feld selbst
+      var controls = util.$$('input, select, textarea', field).filter(function (control) {
+        return control.type !== 'hidden' && control.closest('.field') === field;
+      });
+      if (controls.length === 1) { linkLabel(label, controls[0]); return; }
+      var group = label.parentNode === field ? label.nextElementSibling : label.parentNode.nextElementSibling;
+      if (!group) return;
+      label.id = util.uid('lbl');
+      if (!group.getAttribute('role')) group.setAttribute('role', 'group');
+      group.setAttribute('aria-labelledby', label.id);
+    });
+  }
+
   function selectField(config) {
-    var select = h('select', { 'aria-label': config.ariaLabel || config.label || '' });
+    var select = h('select', config.label ? {} : { 'aria-label': config.ariaLabel || '' });
     (config.options || []).forEach(function (option) {
       select.appendChild(h('option', {
         value: option.value,
@@ -295,7 +333,9 @@
     });
     if (config.onChange) select.addEventListener('change', function () { config.onChange(select.value, select); });
     if (!config.label) return select;
-    return h('div.field', {}, h('label', { text: config.label }), select);
+    var label = h('label', { text: config.label });
+    linkLabel(label, select);
+    return h('div.field', {}, label, select);
   }
 
   function textField(config) {
@@ -310,11 +350,14 @@
     if (config.name) input.name = config.name;
 
     // Optionaler Knopf in der Beschriftungszeile, z. B. „Leerstelle einfügen“.
-    var labelNode = null;
+    // Er steht neben der Beschriftung, nicht in ihr – sonst gehörte sein Text
+    // zum Namen des Feldes.
+    var head = null;
     if (config.label) {
-      labelNode = h('label', {}, h('span', { text: config.label }));
+      head = h('label', { text: config.label });
+      linkLabel(head, input);
       if (config.action) {
-        labelNode.appendChild(h('button.btn.btn--sm', {
+        head = h('div.field__head', {}, head, h('button.btn.btn--sm', {
           type: 'button',
           text: config.action.label,
           title: config.action.title || config.action.label,
@@ -325,10 +368,16 @@
       }
     }
 
+    var hint = config.hint ? h('span.hint', { text: config.hint }) : null;
+    if (hint) {
+      hint.id = util.uid('hint');
+      input.setAttribute('aria-describedby', hint.id);
+    }
+    if (config.lang) input.lang = config.lang;
     var field = h('div.field' + (config.full ? '.full' : '') + (config.action ? '.field--action' : ''), {},
-      labelNode,
+      head,
       input,
-      config.hint ? h('span.hint', { text: config.hint }) : null
+      hint
     );
     field.input = input;
     return field;
@@ -374,8 +423,11 @@
     wrap.addEventListener('click', function (event) { if (event.target === wrap) input.focus(); });
 
     draw();
-    var field = config.label
-      ? h('div.field' + (config.full ? '.full' : ''), {}, h('label', { text: config.label }), wrap)
+    var label = config.label ? h('label', { text: config.label }) : null;
+    if (label) linkLabel(label, input);
+    else if (config.ariaLabel) input.setAttribute('aria-label', config.ariaLabel);
+    var field = label
+      ? h('div.field' + (config.full ? '.full' : ''), {}, label, wrap)
       : wrap;
     field.getValue = function () { return current.slice(); };
     return field;
@@ -417,8 +469,10 @@
     var datalist = h('datalist', { id: listId });
     functions.forEach(function (fn) { datalist.appendChild(h('option', { value: fn.label })); });
 
+    var functionLabel = h('label', { text: config.label || 'Verwendung' });
+    linkLabel(functionLabel, input);
     var field = h('div.field' + (config.full ? '.full' : ''), {},
-      h('label', { text: config.label || 'Verwendung' }),
+      functionLabel,
       input,
       datalist,
       h('span.hint', {
@@ -467,6 +521,9 @@
     genderOf: genderOf,
     genderFromGram: BAO.lang.genderFromGram,
     langOf: langOf,
+    langAttr: function (item) { return BAO.lang.attr(langOf(item)); },
+    linkLabel: linkLabel,
+    linkLabels: linkLabels,
     gapText: gapText,
     plainStarterText: plainStarterText,
     GAP_MATCH: GAP_MATCH,

@@ -360,6 +360,7 @@
     renderBackupState();
     current.lastPath = current.path;
     if (main) main.scrollTop = viewScrollTop[current.path] || 0;
+    ui.linkLabels(host);
     BAO.layers.sync();
     restoreFocus(host, focusMemo);
   }
@@ -391,7 +392,7 @@
     });
     var list = h('div.palette__list');
     var backdrop = h('div.palette-backdrop', {},
-      h('div.palette', {}, input, list,
+      h('div.palette', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Schnellsuche' }, input, list,
         h('div.palette__hint', {},
           h('span', {}, h('kbd', { text: '↑ ↓' }), ' Auswahl'),
           h('span', {}, h('kbd', { text: 'Enter' }), ' Öffnen'),
@@ -865,6 +866,11 @@
           : 'Wortschatz für den Unterricht';
       }
       renderBackupState();
+      // Die Helligkeit gehört zum Bestand: Nach Rückgängig, einem Import oder
+      // einer Änderung im zweiten Fenster gilt sie sofort, nicht erst beim Neustart.
+      if (document.documentElement.dataset.theme !== (nextState.settings.theme || 'auto')) {
+        applyTheme(nextState.settings.theme);
+      }
       if (isQuiet(meta)) return;
       scheduleRender();
     });

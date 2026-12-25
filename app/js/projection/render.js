@@ -53,6 +53,9 @@
   function buildLexemeNode(doc, lex, deck, layout, live) {
     var node = doc.createElement('article');
     node.className = 'pitem pitem--lex' + (live ? ' pitem--live' : '');
+    // Die Sprache des Fachs – damit Vorleseprogramme „le stage“ nicht deutsch aussprechen.
+    var lang = ui.langAttr(lex);
+    if (lang) node.lang = lang;
 
     var term = doc.createElement('div');
     term.className = 'pitem__term';
@@ -66,6 +69,7 @@
     deckLib.lexemeLines(lex, deck.fields, layout).forEach(function (line) {
       var p = doc.createElement('p');
       p.className = 'pitem__line ' + line.cls;
+      if (line.cls === 'pitem__de') p.lang = 'de';
       p.textContent = line.text;
       node.appendChild(p);
     });
@@ -84,6 +88,8 @@
     var node = doc.createElement('article');
     node.className = 'pitem pitem--starter' + (live ? ' pitem--live' : '');
     node.dataset.variant = starter.variant || 'standard';
+    var lang = ui.langAttr(starter);
+    if (lang) node.lang = lang;
 
     var text = doc.createElement('p');
     text.className = 'pitem__starter';
@@ -93,6 +99,7 @@
     deckLib.starterLines(starter, deck.fields).forEach(function (line) {
       var p = doc.createElement('p');
       p.className = 'pitem__line ' + line.cls;
+      if (line.cls === 'pitem__de') p.lang = 'de';
       p.textContent = line.text;
       node.appendChild(p);
     });

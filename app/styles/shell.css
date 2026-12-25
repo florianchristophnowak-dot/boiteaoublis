@@ -28,11 +28,14 @@
 .topbar__brand { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .brand__mark { color: var(--brand); display: flex; }
 .brand__text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
-.brand__text strong { font-family: var(--font-display); font-size: var(--fs-lg); letter-spacing: -.01em; }
+.brand__text strong { font-family: var(--font-display); font-size: var(--fs-lg); letter-spacing: -.01em; white-space: nowrap; }
 .brand__text small { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .topbar__context { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; }
-.topbar__actions { display: flex; align-items: center; gap: var(--sp-1); }
+/* Wird die Kopfzeile eng, kürzt sich der Name der Reihe – über die Auswahl
+   von Fach und Lerngruppe schiebt er sich nicht. */
+.topbar__context .chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar__actions { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
 .topbar__actions .kbd { margin-left: 2px; }
 
 .ctx-select {
@@ -44,7 +47,7 @@
 .ctx-select__label { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .ctx-select select {
   border: none; background: transparent; min-height: 30px; padding: 0 26px 0 4px;
-  font-weight: 600; width: auto; max-width: 26ch;
+  font-weight: 600; width: auto; max-width: 26ch; min-width: 0; flex: 0 1 auto; text-overflow: ellipsis;
   background-position: calc(100% - 12px) 50%, calc(100% - 7px) 50%;
 }
 .ctx-select select:focus-visible { outline-offset: 0; }
@@ -54,10 +57,15 @@
   background: var(--subject-soft); color: var(--subject-color);
 }
 
-@media (max-width: 1080px) {
-  .btn__label { display: none; }
+/* Auf dem Laptop mit 1280 Bildpunkten Breite wird es in der Kopfzeile eng:
+   Erst fallen die Wörter „Fach“ und „Lerngruppe“ und der Tastenhinweis weg,
+   darunter auch die Beschriftungen der Knöpfe. */
+@media (max-width: 1320px) {
   .topbar__actions .kbd { display: none; }
   .ctx-select__label { display: none; }
+}
+@media (max-width: 1140px) {
+  .btn__label { display: none; }
 }
 
 /* --- Bleibende Meldung zum Speicher ---------------------------------------

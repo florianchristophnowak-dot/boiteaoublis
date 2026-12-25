@@ -244,6 +244,8 @@
       });
 
       openStack.push(api);
+      // Beschriftungen, die noch frei stehen, mit ihren Feldern verknüpfen.
+      if (BAO.ui && BAO.ui.linkLabels) BAO.ui.linkLabels(dialog);
       BAO.layers.root('modal-root').appendChild(backdrop);
       document.addEventListener('keydown', onKey, true);
 

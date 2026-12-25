@@ -348,11 +348,10 @@
     input.addEventListener('focus', open);
     input.addEventListener('click', open);
 
+    var label = h('label', { text: config.label || 'Aussprache / Betonung' });
+    BAO.ui.linkLabel(label, input);
     var wrapper = h('div.field.ipa-field' + (config.full ? '.full' : ''), {},
-      h('label', {},
-        h('span', { text: config.label || 'Aussprache / Betonung' }),
-        toggle
-      ),
+      h('div.field__head', {}, label, toggle),
       input,
       config.hint ? h('span.hint', { text: config.hint }) : null,
       board
