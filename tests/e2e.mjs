@@ -346,6 +346,49 @@ async function checkDialogs(browser) {
   await page.waitForTimeout(200);
   check('Alt + Ziffer wechselt ohne Dialog wieder die Ansicht', await routePath() === 'daten', await routePath());
 
+
+  // --- Der späte Fokus ---
+  // Ein Dialog setzt den Fokus mit dem nächsten Bild und markiert dabei den Inhalt des ersten
+  // Felds. Hier wird dieses Bild zurückgehalten, bis schon getippt ist – so wie es ein langsames
+  // Gerät von selbst tut. Markiert der Dialog dann noch, ersetzt die Leerstelle die Eingabe.
+  const holdFrames = () => page.evaluate(() => {
+    const real = window.requestAnimationFrame;
+    const held = [];
+    window.requestAnimationFrame = (fn) => { held.push(fn); return 0; };
+    window.__releaseFrames = () => {
+      window.requestAnimationFrame = real;
+      held.splice(0).forEach((fn) => fn(performance.now()));
+    };
+  });
+  await page.evaluate(() => BAO.app.go('satzanfaenge'));
+  await page.waitForTimeout(250);
+  await holdFrames();
+  await page.click('button:has-text("Neuer Satzanfang")');
+  await page.waitForSelector('.modal');
+  await page.fill('.modal input >> nth=0', 'Es könnte sein, dass ');
+  await page.evaluate(() => window.__releaseFrames());
+  await page.click('.modal button:has-text("Leerstelle einfügen")');
+  await page.waitForTimeout(120);
+  const lateValue = await page.inputValue('.modal input >> nth=0');
+  check('Kommt der Fokus eines Dialogs spät, bleibt schon Getipptes unmarkiert und erhalten',
+    lateValue === 'Es könnte sein, dass ___', lateValue);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  await page.click('.modal__guard button[data-guard="discard"]');
+  await page.waitForTimeout(200);
+
+  // Der gewohnte Fall bleibt: Niemand hat getippt, das erste Feld bekommt den Fokus, sein Inhalt ist markiert.
+  await page.evaluate(() => { BAO.modal.prompt({ title: 'Probe', label: 'Titel', value: 'Vorbelegung' }); });
+  await page.waitForFunction(() => document.activeElement && document.activeElement.matches('.modal input'));
+  const marked = await page.evaluate(() => {
+    const input = document.activeElement;
+    return { value: input.value, from: input.selectionStart, to: input.selectionEnd };
+  });
+  check('Ein frisch geöffneter Dialog setzt den Fokus ins erste Feld und markiert dessen Inhalt',
+    marked.value === 'Vorbelegung' && marked.from === 0 && marked.to === marked.value.length, JSON.stringify(marked));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
   check('keine Fehler bei den Dialogen', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
 }

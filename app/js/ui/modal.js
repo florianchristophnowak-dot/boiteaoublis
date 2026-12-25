@@ -249,7 +249,12 @@
       BAO.layers.root('modal-root').appendChild(backdrop);
       document.addEventListener('keydown', onKey, true);
 
+      // Der Fokus folgt mit dem nächsten Bild, der Inhalt des ersten Felds wird dabei markiert.
+      // Auf einem langsamen Gerät kommt dieses Bild spät. Wer dann schon im Dialog arbeitet,
+      // behält Fokus und Eingabe: Sonst wäre das eben Getippte markiert, und der nächste
+      // Tastendruck ersetzte es.
       window.requestAnimationFrame(function () {
+        if (closed || touched || dialog.contains(document.activeElement)) return;
         var target = config.initialFocus ? util.$(config.initialFocus, dialog) : focusables(body)[0] || focusables(dialog)[0];
         if (target && target.focus) target.focus();
         if (target && target.select && target.tagName === 'INPUT') target.select();

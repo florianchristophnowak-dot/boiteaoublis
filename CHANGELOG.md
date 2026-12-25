@@ -48,7 +48,8 @@ Fasst alles zusammen, was seit dem 6. November 2026 unter der Nummer 1.2.0 dazug
 * **Tafel-Tastatur.** Jeder Buchstabe ist Text; Bildschirm leeren und Vollbild liegen auf `Alt + B` und
   `Alt + F`.
 * **Dialoge.** Tastenkürzel wirken nicht mehr hinter einem offenen Dialog; getippte Eingaben gehen nicht
-  durch ein versehentliches `Esc` verloren.
+  durch ein versehentliches `Esc` verloren. Auf einem langsamen Gerät markiert ein Dialog nicht mehr, was
+  schon getippt ist – der nächste Tastendruck ersetzte es sonst.
 * **Löschen.** Wer eine Lerngruppe oder ein Fach löscht, nimmt deren Tafeln und Whiteboards mit.
 * **Dunkles Thema.** Ein Wechsel des Themas wirkt sofort; gedrückte Knöpfe und Meldungen sind lesbar.
 * **Lokaler Webserver.** `npm start` zeigte eine leere Seite.
