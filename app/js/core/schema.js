@@ -22,7 +22,7 @@
   var util = BAO.util;
 
   var APP_VERSION = '1.3.0';
-  var SCHEMA_VERSION = 3;
+  var SCHEMA_VERSION = 4;
   var EXPORT_KIND = 'boite-a-oublis.backup';
 
   /* --- Status eines Wortschatzeintrags ------------------------------------ */
@@ -379,7 +379,25 @@
       return { ok: false, errors: ['Die Datei enthält kein gültiges Datenobjekt.'], warnings: warnings, state: null };
     }
 
-    var state = Object.assign(emptyState(), util.clone(input));
+    // Striche werden nicht mitkopiert – sie machen den Bestand groß. Sie
+    // bleiben dieselben Listen und Objekte und werden weiter unten an Ort und
+    // Stelle geprüft. Der Platzhalter hält die Stelle des Feldes frei, damit
+    // ein unveränderter Bestand Zeichen für Zeichen derselbe bleibt.
+    var strokeLists = [];
+    var bare = Object.assign({}, input);
+    if (Array.isArray(input.whiteboards)) {
+      bare.whiteboards = input.whiteboards.map(function (wb, i) {
+        if (!wb || typeof wb !== 'object' || Array.isArray(wb) || !('strokes' in wb)) return wb;
+        strokeLists[i] = wb.strokes;
+        var copy = Object.assign({}, wb);
+        copy.strokes = 0;
+        return copy;
+      });
+    }
+    var state = Object.assign(emptyState(), util.clone(bare));
+    if (Array.isArray(state.whiteboards)) {
+      state.whiteboards.forEach(function (wb, i) { if (i in strokeLists) wb.strokes = strokeLists[i]; });
+    }
     state.settings = Object.assign(defaultSettings(), input.settings || {});
     state.settings.fieldLevels = Object.assign(defaultSettings().fieldLevels, (input.settings && input.settings.fieldLevels) || {});
     state.meta = Object.assign(emptyState().meta, input.meta || {});
@@ -460,8 +478,11 @@
         zoom: isFinite(view.zoom) ? util.clamp(Number(view.zoom), 0.1, 8) : 1
       };
       var seenStrokes = Object.create(null);
-      wb.strokes = wb.strokes.filter(function (stroke) {
+      var keptStrokes = wb.strokes.filter(function (stroke) {
         if (!stroke || typeof stroke !== 'object' || STROKE_TOOLS.indexOf(stroke.tool) < 0) { brokenStrokes += 1; return false; }
+        // Eingefrorene Striche gehören schon zum laufenden Bestand (core/store.js)
+        // und sind geprüft – ändern ließen sie sich ohnehin nicht.
+        if (Object.isFrozen(stroke)) { seenStrokes[stroke.id] = true; return true; }
         if (!stroke.id || seenStrokes[stroke.id]) stroke.id = util.uid('stk');
         seenStrokes[stroke.id] = true;
         if (typeof stroke.color !== 'string' || !stroke.color) stroke.color = stroke.tool === 'stamp' ? 'red' : 'ink';
@@ -488,6 +509,8 @@
         if (stroke.points.length % 3) stroke.points = stroke.points.slice(0, stroke.points.length - stroke.points.length % 3);
         return true;
       });
+      // Dieselbe Liste bleibt dieselbe Liste, solange nichts wegfällt.
+      if (keptStrokes.length !== wb.strokes.length) wb.strokes = keptStrokes;
     });
     if (brokenStrokes) warnings.push(brokenStrokes + ' Striche auf Whiteboards waren beschädigt und wurden entfernt.');
 

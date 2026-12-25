@@ -311,8 +311,10 @@ den Zoom, **Einpassen** holt alles Geschriebene ins Bild. Auch im Vollbild bleib
 Meldungen, die Schnellsuche (`Strg + K`) und die Live-Hilfe (`Strg + L`) erscheinen über der Fläche. Wer
 sehr lange ohne abzusetzen schreibt, merkt nichts davon, dass die App den Strich nach 6.000 Stellen
 teilt – die Tinte folgt dem Stift weiter. Ein Whiteboard gehört wie eine Tafel einer
-Lerngruppe; die Übersicht zeigt eine Vorschau jedes Whiteboards. Die Striche liegen im gewöhnlichen Bestand:
-automatisch lokal gespeichert, in Export und Import enthalten und mit `Strg + Z` rückgängig – Strich für Strich.
+Lerngruppe; die Übersicht zeigt eine Vorschau jedes Whiteboards. Die Striche gehören zum Bestand wie alles
+andere: automatisch lokal gespeichert, in Export und Import enthalten und mit `Strg + Z` rückgängig – Strich
+für Strich. Eine Obergrenze für die Menge an Handschrift gibt es praktisch nicht mehr, und das Schreiben
+bleibt auch mit Zehntausenden Strichen flüssig (mehr dazu unter „Datensicherung“, Abschnitt „Handschrift“).
 
 **Als Bild speichern** (Pfeilsymbol in der Übersicht und im Kopf des Whiteboards) schreibt alles
 Geschriebene als PNG-Datei – nicht nur den sichtbaren Ausschnitt, stets hell wie auf Papier und in
@@ -514,15 +516,37 @@ eingestellten Zeit. Systemweit reduzierte Bewegung (`prefers-reduced-motion`) sc
 
 ## 8. Datensicherung
 
-Alles liegt im lokalen Speicher des Browsers (`localStorage`, Schlüssel `bao.state.v1`) und wird nach jeder
-Änderung automatisch gesichert. Die Fußzeile zeigt den Speicherstand. Kann der Browser nicht speichern,
-bleibt unter der Kopfzeile eine Meldung stehen, bis es wieder klappt (siehe „Wenn etwas nicht stimmt“).
+Alles liegt im Browser auf diesem Rechner und wird nach jeder Änderung automatisch gesichert: Wörter,
+Tafeln und Einstellungen im lokalen Speicher (`localStorage`, Schlüssel `bao.state.v1`), die Striche der
+Whiteboards in der Datenbank des Browsers (IndexedDB, Datenbank `bao.ink`). Die Fußzeile zeigt den
+Speicherstand. Kann der Browser nicht speichern, bleibt unter der Kopfzeile eine Meldung stehen, bis es
+wieder klappt (siehe „Wenn etwas nicht stimmt“).
 
 Der Browserspeicher ist aber kein Tresor: Wird er geleert oder der Rechner gewechselt, hilft nur eine
 **Sicherungsdatei**. Deshalb steht ihr Stand ebenfalls in der Fußzeile („Sicherungsdatei: heute“ oder
 „Letzte Sicherungsdatei: …“, wenn es seither Änderungen gibt). Ein Klick darauf oder `Strg + S` erstellt
 die Datei. Laufen eine Woche lang Änderungen ohne Datei auf, erinnert die App beim Start daran –
 höchstens einmal am Tag.
+
+### Handschrift
+
+Die Striche der Whiteboards liegen in der Datenbank des Browsers. Sie fasst ein Vielfaches dessen, was in
+den lokalen Speicher passt – der war früher nach rund 4.000 Strichen voll. Unter **Daten** steht in der
+Zeile *Handschrift*, wo die Striche liegen, wie viele es sind und wie viel Platz der Browser dafür hergibt.
+
+* **Der Umzug geschieht von selbst**, beim ersten Start mit dieser Programmversion und ohne Rückfrage. An
+  der Bedienung ändert sich nichts.
+* **Die Sicherungsdatei enthält weiterhin alles**, auch jeden Strich. Mit sehr viel Handschrift wird sie
+  entsprechend groß: 20.000 Striche ergeben eine Datei von gut 20 MB.
+* **Die Sicherungsdatei ist für die Handschrift besonders wichtig.** Seine Datenbank darf der Browser
+  leeren, wenn der Platz auf dem Gerät knapp wird. Die App bittet ihn, das nicht zu tun; zusagen muss er es
+  nicht. Was dann geschieht, steht unter „Wenn etwas nicht stimmt“.
+* **Gibt der Browser keine Datenbank her** – das kommt im privaten Fenster vor und je nach Browser beim
+  Start per Doppelklick –, bleiben die Striche wie bisher im lokalen Speicher. Dann gilt auch die alte
+  Grenze, und unter *Daten* steht „… Striche im lokalen Speicher“.
+* **Überall dieselbe Programmversion benutzen.** Eine ältere Programmdatei (bis 1.2.0) öffnet den Bestand
+  nach dem Umzug nur noch zum Ansehen und liest Sicherungsdateien aus dieser Version nicht ein. Wer die App
+  auch vom Stick oder auf einem zweiten Rechner startet, tauscht die Datei dort ebenfalls aus.
 
 ### Von selbst in einen Ordner (Chrome und Edge)
 
@@ -558,7 +582,8 @@ IndexedDB – es steht nicht im Bestand und wandert nicht mit auf einen anderen 
 Die Datei ist gegliedert und mit einem Texteditor lesbar; nur die Zahlenreihen der Handschrift stehen je
 Strich in einer Zeile – das hält sie bei viel Handschrift auf gut einem Drittel der früheren Größe.
 Zusätzlich lässt sich der Wortschatz einer Lerngruppe als CSV ausgeben. Die Ansicht *Daten* zeigt, wie
-voll der Browserspeicher ist – am meisten Platz brauchen Whiteboards mit viel Handschrift.
+voll der lokale Speicher des Browsers ist. Die Handschrift zählt dabei nicht mit, solange sie in der
+Datenbank liegt.
 
 ### Import
 
@@ -570,6 +595,7 @@ Verweise) und zeigt dann einen Vergleich „jetzt / in der Datei“. Erst danach
 |---|---|
 | **Zusammenführen** | Vorhandenes bleibt, Neues kommt hinzu; bei gleicher Kennung gewinnt der jüngere Stand |
 | **Wiederherstellen** | Der jetzige Bestand wird vollständig ersetzt (mit zusätzlicher Rückfrage) |
+| **Nur die Handschrift übernehmen** | Erscheint nur, wenn die Datei Striche für Whiteboards enthält, die hier leer sind. Allein diese Striche kommen hinzu; alles andere bleibt, wie es jetzt ist |
 | **Abbrechen** | Es passiert nichts |
 
 Vor jedem schreibenden Import wird eine **Sicherheitskopie** des bisherigen Standes abgelegt
@@ -588,6 +614,8 @@ Die App überschreibt nichts stillschweigend. In diesen Fällen meldet sie sich:
 | **Der gespeicherte Bestand lässt sich nicht lesen** | Die App hält beim Start an und fragt: Sicherungsdatei einlesen oder neu beginnen. Die beschädigten Daten bleiben erhalten und lassen sich als Datei sichern. |
 | **Teile des Bestands waren unlesbar** | Die App nennt die Reparaturen, bevor sie etwas speichert. Der unveränderte Stand bleibt erhalten. |
 | **Der Bestand stammt aus einer neueren Programmversion** | Er wird nur zum Ansehen geöffnet; dieses Fenster speichert nichts. Mit der neueren Programmdatei geht es wie gewohnt weiter. |
+| **Die Handschrift lässt sich gerade nicht lesen** | Die Datenbank des Browsers antwortet beim Start nicht. Wörter, Tafeln und Einstellungen sind vollständig da; die App hält an und fragt. Meist hilft **Neu laden** oder alle Fenster der App zu schließen und sie neu zu öffnen. Wer ohne die Handschrift weiterarbeitet, hat leere Whiteboards vor sich; der unveränderte Stand liegt dann unter *Daten* beiseite, und über ihn bleiben die Striche erreichbar. |
+| **Die Handschrift ist nicht mehr zu finden** | Der Browser hat seine Datenbank geleert – weil Browserdaten gelöscht wurden oder der Platz auf dem Gerät knapp war. Wörter, Tafeln und Einstellungen sind vollständig da. **Handschrift aus einer Sicherungsdatei holen** übernimmt aus der Datei nur die Striche der betroffenen Whiteboards; alles andere bleibt, wie es jetzt ist. Das geht auch später noch: Beim Einlesen einer Sicherungsdatei unter *Daten* steht dann **Nur die Handschrift übernehmen** zur Wahl. |
 | **Die App ist in zwei Fenstern oder Tabs offen** | Was im einen gespeichert wird, erscheint im anderen. Jedes Fenster behält Fach und Lerngruppe. Haben beide Ungespeichertes, fragt die App, welcher Stand gilt – oder führt beide zusammen. |
 
 Was die App dabei nicht überschreibt, legt sie als **beiseitegelegten Stand** ab. Unter *Daten* lässt er

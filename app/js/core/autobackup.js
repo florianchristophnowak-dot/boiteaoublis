@@ -221,15 +221,17 @@
     }).catch(function (err) { console.warn('Ältere Sicherungsdateien ließen sich nicht aufräumen:', err); });
   }
 
-  function writeFile(name, text) {
+  function writeFile(name, payload) {
     // createWritable schreibt in eine Zwischendatei und tauscht sie erst beim
     // Schließen aus: Bricht der Vorgang ab, bleibt die bisherige Datei heil.
     return handle.getFileHandle(name, { create: true }).then(function (file) {
       return file.createWritable();
     }).then(function (writable) {
-      return writable.write(text).then(function () { return writable.close(); }, function (err) {
-        return Promise.resolve(writable.abort && writable.abort()).then(function () { throw err; }, function () { throw err; });
-      });
+      // In Stücken: Bei viel Handschrift hielte das Schreiben am Stück die App spürbar an.
+      return BAO.backup.serializeInto(payload, function (chunk) { return writable.write(chunk); })
+        .then(function () { return writable.close(); }, function (err) {
+          return Promise.resolve(writable.abort && writable.abort()).then(function () { throw err; }, function () { throw err; });
+        });
     });
   }
 
@@ -248,13 +250,11 @@
     window.clearTimeout(timer);
     timer = null;
     var snapshot = BAO.store.getState();
-    var payload = BAO.backup.buildExport(snapshot);
-    payload.data.meta = Object.assign({}, payload.data.meta, { lastBackupAt: payload.exportedAt, unsavedSince: '' });
+    var payload = BAO.backup.exportFrame(snapshot);
     var name = FILE_PREFIX + dayStamp(new Date()) + '.json';
-    var text = BAO.backup.serialize(payload);
 
     set({ writing: true });
-    running = writeFile(name, text).then(function () {
+    running = writeFile(name, payload).then(function () {
       firstDirtyAt = 0;
       set({ writing: false, lastWriteAt: payload.exportedAt, lastFile: name, error: '' });
       // Wurde während des Schreibens weitergearbeitet, steht das noch nicht in

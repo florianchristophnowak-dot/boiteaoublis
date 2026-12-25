@@ -215,3 +215,29 @@ test('Voller Speicher: wird gemeldet, die Arbeit geht im Fenster weiter', () => 
   assert.equal(BAO.store.storageInfo().state, 'ok');
   assert.equal(JSON.parse(tight.getItem(KEY)).lexemes[0].term, 'kurz');
 });
+
+test('Die Reihenfolge der Felder eines Whiteboards bleibt über jede Änderung hinweg dieselbe', () => {
+  // Bei jeder Änderung werden die Striche aus dem Bestand genommen und wieder eingesetzt.
+  // Rutschte das Feld dabei ans Ende, änderte sich der abgelegte Text, ohne dass sich
+  // am Whiteboard etwas getan hat.
+  const storage = memoryStorage();
+  const BAO = loadApp({ storage, quiet: true });
+  BAO.store.init({ seed: false });
+  BAO.store.commit('Whiteboard angelegt', (draft) => {
+    const board = BAO.schema.makeWhiteboard({ title: 'Tafel' });
+    board.strokes.push(BAO.schema.makeStroke({ tool: 'pen', points: [1, 2, 0.5, 3, 4, 0.5] }));
+    draft.whiteboards.push(board);
+  });
+  const keys = () => Object.keys(BAO.store.getState().whiteboards[0]).join(',');
+  const before = keys();
+  assert.doesNotMatch(before, /strokes$/, 'die Striche stehen nicht ohnehin am Ende: ' + before);
+  BAO.store.flush();
+  const stored = JSON.stringify(JSON.parse(storage.getItem('bao.state.v1')).whiteboards);
+  BAO.store.commit('Eintrag angelegt', (draft) => { draft.lexemes.push(BAO.schema.makeLexeme({ term: 'x' })); });
+  assert.equal(keys(), before);
+  BAO.store.undo();
+  BAO.store.redo();
+  assert.equal(keys(), before);
+  BAO.store.flush();
+  assert.equal(JSON.stringify(JSON.parse(storage.getItem('bao.state.v1')).whiteboards), stored);
+});

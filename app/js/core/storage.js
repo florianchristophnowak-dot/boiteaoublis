@@ -128,6 +128,9 @@
     try { return JSON.parse(raw); } catch (err) { return null; }
   }
 
+  /** Die Sicherheitskopie als Text, so wie sie abgelegt ist. */
+  function readSafetyRaw() { return read(SAFETY_KEY); }
+
   function hasSafetyCopy() {
     // Bewusst am Speicher selbst gefragt: Was nur im Arbeitsspeicher liegt,
     // weil das Schreiben misslang, überlebt das Schließen nicht.
@@ -185,6 +188,7 @@
     removeAside: removeAside,
     saveSafetyCopy: saveSafetyCopy,
     loadSafetyCopy: loadSafetyCopy,
+    readSafetyRaw: readSafetyRaw,
     hasSafetyCopy: hasSafetyCopy,
     approximateSize: approximateSize,
     usage: usage,

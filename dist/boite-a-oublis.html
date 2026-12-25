@@ -2043,6 +2043,9 @@ body[data-projecting="true"] .toast-root { display: none; }
     try { return JSON.parse(raw); } catch (err) { return null; }
   }
 
+  /** Die Sicherheitskopie als Text, so wie sie abgelegt ist. */
+  function readSafetyRaw() { return read(SAFETY_KEY); }
+
   function hasSafetyCopy() {
     // Bewusst am Speicher selbst gefragt: Was nur im Arbeitsspeicher liegt,
     // weil das Schreiben misslang, überlebt das Schließen nicht.
@@ -2100,6 +2103,7 @@ body[data-projecting="true"] .toast-root { display: none; }
     removeAside: removeAside,
     saveSafetyCopy: saveSafetyCopy,
     loadSafetyCopy: loadSafetyCopy,
+    readSafetyRaw: readSafetyRaw,
     hasSafetyCopy: hasSafetyCopy,
     approximateSize: approximateSize,
     usage: usage,
@@ -2135,7 +2139,7 @@ body[data-projecting="true"] .toast-root { display: none; }
   var util = BAO.util;
 
   var APP_VERSION = '1.3.0';
-  var SCHEMA_VERSION = 3;
+  var SCHEMA_VERSION = 4;
   var EXPORT_KIND = 'boite-a-oublis.backup';
 
   /* --- Status eines Wortschatzeintrags ------------------------------------ */
@@ -2492,7 +2496,25 @@ body[data-projecting="true"] .toast-root { display: none; }
       return { ok: false, errors: ['Die Datei enthält kein gültiges Datenobjekt.'], warnings: warnings, state: null };
     }
 
-    var state = Object.assign(emptyState(), util.clone(input));
+    // Striche werden nicht mitkopiert – sie machen den Bestand groß. Sie
+    // bleiben dieselben Listen und Objekte und werden weiter unten an Ort und
+    // Stelle geprüft. Der Platzhalter hält die Stelle des Feldes frei, damit
+    // ein unveränderter Bestand Zeichen für Zeichen derselbe bleibt.
+    var strokeLists = [];
+    var bare = Object.assign({}, input);
+    if (Array.isArray(input.whiteboards)) {
+      bare.whiteboards = input.whiteboards.map(function (wb, i) {
+        if (!wb || typeof wb !== 'object' || Array.isArray(wb) || !('strokes' in wb)) return wb;
+        strokeLists[i] = wb.strokes;
+        var copy = Object.assign({}, wb);
+        copy.strokes = 0;
+        return copy;
+      });
+    }
+    var state = Object.assign(emptyState(), util.clone(bare));
+    if (Array.isArray(state.whiteboards)) {
+      state.whiteboards.forEach(function (wb, i) { if (i in strokeLists) wb.strokes = strokeLists[i]; });
+    }
     state.settings = Object.assign(defaultSettings(), input.settings || {});
     state.settings.fieldLevels = Object.assign(defaultSettings().fieldLevels, (input.settings && input.settings.fieldLevels) || {});
     state.meta = Object.assign(emptyState().meta, input.meta || {});
@@ -2573,8 +2595,11 @@ body[data-projecting="true"] .toast-root { display: none; }
         zoom: isFinite(view.zoom) ? util.clamp(Number(view.zoom), 0.1, 8) : 1
       };
       var seenStrokes = Object.create(null);
-      wb.strokes = wb.strokes.filter(function (stroke) {
+      var keptStrokes = wb.strokes.filter(function (stroke) {
         if (!stroke || typeof stroke !== 'object' || STROKE_TOOLS.indexOf(stroke.tool) < 0) { brokenStrokes += 1; return false; }
+        // Eingefrorene Striche gehören schon zum laufenden Bestand (core/store.js)
+        // und sind geprüft – ändern ließen sie sich ohnehin nicht.
+        if (Object.isFrozen(stroke)) { seenStrokes[stroke.id] = true; return true; }
         if (!stroke.id || seenStrokes[stroke.id]) stroke.id = util.uid('stk');
         seenStrokes[stroke.id] = true;
         if (typeof stroke.color !== 'string' || !stroke.color) stroke.color = stroke.tool === 'stamp' ? 'red' : 'ink';
@@ -2601,6 +2626,8 @@ body[data-projecting="true"] .toast-root { display: none; }
         if (stroke.points.length % 3) stroke.points = stroke.points.slice(0, stroke.points.length - stroke.points.length % 3);
         return true;
       });
+      // Dieselbe Liste bleibt dieselbe Liste, solange nichts wegfällt.
+      if (keptStrokes.length !== wb.strokes.length) wb.strokes = keptStrokes;
     });
     if (brokenStrokes) warnings.push(brokenStrokes + ' Striche auf Whiteboards waren beschädigt und wurden entfernt.');
 
@@ -2712,6 +2739,17 @@ body[data-projecting="true"] .toast-root { display: none; }
         if (!state.settings.whiteboard || typeof state.settings.whiteboard !== 'object') state.settings.whiteboard = {};
         return state;
       }
+    },
+    {
+      to: 4,
+      describe: 'Handschrift darf in der Datenbank des Browsers liegen',
+      run: function (state) {
+        // Am Bestand selbst ändert sich nichts. Die neue Datenversion sorgt
+        // dafür, dass ältere Programmdateien einen Bestand, dessen Striche
+        // außerhalb des Dokuments liegen (core/inkstore.js), nur lesend
+        // öffnen, statt ihn ohne die Striche neu abzulegen.
+        return state;
+      }
     }
   ];
 
@@ -2750,13 +2788,818 @@ body[data-projecting="true"] .toast-root { display: none; }
 
   </script>
   <script>
+/* js/core/inklayout.js */
+/* ==========================================================================
+   Handschrift in Blöcken
+   In der Datenbank des Browsers liegen die Striche eines Whiteboards nicht
+   einzeln und nicht als ein großes Stück, sondern in Blöcken zu höchstens
+   BLOCK Strichen. Einzeln abgelegt läse sich ein großer Bestand zu langsam
+   (gemessen: 1,3 Sekunden für 20.000 Striche gegenüber 0,15 Sekunden in
+   Blöcken); als ein Stück müsste jeder neue Strich das ganze Whiteboard neu
+   schreiben.
+
+   Dieses Modul rechnet nur: Aus der Aufteilung, wie sie in der Datenbank
+   liegt, und der neuen Strichliste ergibt sich, welche Blöcke zu schreiben
+   und welche zu löschen sind. Ein Strich am Ende trifft höchstens einen
+   Block; wird mittendrin radiert oder verschoben, sind es die Blöcke vom
+   ersten bis zum letzten geänderten Strich.
+
+   Jeder Block trägt eine Ordnungszahl; aufsteigend gelesen ergeben die
+   Blöcke die Strichliste. Neue Blöcke zwischen zwei alten bekommen Zahlen
+   dazwischen. Geht dafür die Genauigkeit aus, wird das Whiteboard neu
+   durchgezählt (reset).
+
+   Striche gelten als unverändert, wenn sie dasselbe Objekt sind – der
+   Zustandsspeicher friert sie ein und ersetzt sie bei jeder Änderung durch
+   neue (core/store.js).
+   ========================================================================== */
+(function (BAO) {
+  'use strict';
+
+  var BLOCK = 64;
+
+  /** Zerlegt strokes[from, to) in Stücke zu höchstens BLOCK Strichen. */
+  function pieces(strokes, from, to) {
+    var out = [];
+    for (var i = from; i < to; i += BLOCK) out.push(strokes.slice(i, Math.min(to, i + BLOCK)));
+    return out;
+  }
+
+  /**
+   * Aufteilung eines Whiteboards, wie sie in der Datenbank liegt.
+   * @param {{order: number, strokes: object[]}[]} blocks – aufsteigend nach order
+   * @returns {{strokes: object[], orders: number[], counts: number[]}}
+   */
+  function fromBlocks(blocks) {
+    var layout = { strokes: [], orders: [], counts: [] };
+    (blocks || []).forEach(function (block) {
+      var list = Array.isArray(block.strokes) ? block.strokes : [];
+      if (!list.length) return;
+      layout.orders.push(block.order);
+      layout.counts.push(list.length);
+      for (var i = 0; i < list.length; i++) layout.strokes.push(list[i]);
+    });
+    return layout;
+  }
+
+  /**
+   * Ein Whiteboard von Grund auf: Blöcke mit den Ordnungszahlen 1, 2, 3 …
+   * @returns {{layout: object, put: Array, del: number[], reset: boolean}}
+   */
+  function fresh(strokes) {
+    var list = strokes || [];
+    var parts = pieces(list, 0, list.length);
+    return {
+      layout: {
+        strokes: list,
+        orders: parts.map(function (part, i) { return i + 1; }),
+        counts: parts.map(function (part) { return part.length; })
+      },
+      put: parts.map(function (part, i) { return [i + 1, part]; }),
+      del: [],
+      reset: true
+    };
+  }
+
+  /** Dieselbe Aufteilung, aber mit der neuen (inhaltsgleichen) Liste als Bezug. */
+  function rebased(layout, next) {
+    return { strokes: next, orders: layout.orders, counts: layout.counts };
+  }
+
+  /**
+   * Was ist zu schreiben, damit aus der abgelegten Aufteilung die neue Liste wird?
+   * @param {object|null} layout – Aufteilung in der Datenbank; null: Das Whiteboard ist dort neu.
+   * @param {object[]} next – die neue Strichliste
+   * @returns {null|{layout: object, put: Array, del: number[], reset: boolean}}
+   *   null: nichts zu tun. put: [[Ordnungszahl, Striche], …]; del: Ordnungszahlen;
+   *   reset: Vor dem Schreiben sind alle Blöcke des Whiteboards zu löschen.
+   */
+  function plan(layout, next) {
+    next = next || [];
+    if (!layout) return next.length ? fresh(next) : { layout: fresh(next).layout, put: [], del: [], reset: false };
+    var old = layout.strokes;
+    if (old === next) return null;
+
+    var oldLen = old.length;
+    var newLen = next.length;
+    var limit = Math.min(oldLen, newLen);
+    var same = 0;                                   // gemeinsamer Anfang
+    while (same < limit && old[same] === next[same]) same += 1;
+    if (same === oldLen && same === newLen) return { layout: rebased(layout, next), put: [], del: [], reset: false };
+    var tail = 0;                                   // gemeinsames Ende, ohne den Anfang zu überlappen
+    limit -= same;
+    while (tail < limit && old[oldLen - 1 - tail] === next[newLen - 1 - tail]) tail += 1;
+
+    // Geändert ist alt [a, b) – daraus wird neu [a, newLen - tail).
+    var a = same;
+    var b = oldLen - tail;
+    var orders = layout.orders;
+    var counts = layout.counts;
+    var n = orders.length;
+    var first = -1;
+    var last = -2;                                  // first > last: kein Block betroffen
+    var start = 0;
+    var i;
+    var firstStart = a;
+    var lastEnd = a;
+
+    if (a < b) {
+      // Blöcke, die mindestens einen der geänderten Striche tragen
+      for (i = 0; i < n; i++) {
+        var end = start + counts[i];
+        if (end > a && start < b) {
+          if (first < 0) { first = i; firstStart = start; }
+          last = i;
+          lastEnd = end;
+        }
+        start = end;
+      }
+    } else {
+      // Reines Einfügen an der Stelle a: in den Block, der die Stelle umschließt –
+      // an einer Blockgrenze in den Nachbarn, der noch Platz hat, sonst in einen neuen.
+      var boundary = n;                             // Index des Blocks, der bei a beginnt (n: am Ende)
+      for (i = 0; i < n; i++) {
+        var until = start + counts[i];
+        if (start < a && a < until) { first = last = i; firstStart = start; lastEnd = until; break; }
+        if (start === a) { boundary = i; break; }
+        start = until;
+      }
+      if (first < 0) {
+        if (boundary > 0 && counts[boundary - 1] < BLOCK) {
+          first = last = boundary - 1;
+          firstStart = a - counts[boundary - 1];
+          lastEnd = a;
+        } else if (boundary < n && counts[boundary] < BLOCK) {
+          first = last = boundary;
+          firstStart = a;
+          lastEnd = a + counts[boundary];
+        } else {
+          first = boundary;
+          last = boundary - 1;
+        }
+      }
+    }
+
+    // Neuer Inhalt der betroffenen Blöcke: alles zwischen dem unveränderten
+    // Stück davor und dem unveränderten Stück dahinter.
+    var parts = pieces(next, firstStart, newLen - (oldLen - lastEnd));
+    var affected = last - first + 1;
+    var lower = first > 0 ? orders[first - 1] : 0;
+    var upper = last + 1 < n ? orders[last + 1] : Infinity;
+    var newOrders = [];
+    var reuse = Math.min(parts.length, affected);
+    for (i = 0; i < reuse; i++) newOrders.push(orders[first + i]);
+    var extra = parts.length - reuse;
+    if (extra > 0) {
+      var base = reuse > 0 ? newOrders[reuse - 1] : lower;
+      var step = upper === Infinity ? 1 : (upper - base) / (extra + 1);
+      for (i = 1; i <= extra; i++) newOrders.push(base + step * i);
+    }
+    // Reicht die Genauigkeit nicht mehr für Zahlen dazwischen, wird neu durchgezählt.
+    var previous = lower;
+    for (i = 0; i < newOrders.length; i++) {
+      if (!(newOrders[i] > previous) || !(newOrders[i] < upper) || !isFinite(newOrders[i])) return fresh(next);
+      previous = newOrders[i];
+    }
+
+    var del = [];
+    for (i = first + reuse; i <= last; i++) del.push(orders[i]);
+    return {
+      layout: {
+        strokes: next,
+        orders: orders.slice(0, first).concat(newOrders, orders.slice(last + 1)),
+        counts: counts.slice(0, first).concat(parts.map(function (part) { return part.length; }), counts.slice(last + 1))
+      },
+      put: parts.map(function (part, index) { return [newOrders[index], part]; }),
+      del: del,
+      reset: false
+    };
+  }
+
+  BAO.inkLayout = {
+    BLOCK: BLOCK,
+    fromBlocks: fromBlocks,
+    fresh: fresh,
+    plan: plan
+  };
+})(window.BAO = window.BAO || {});
+
+  </script>
+  <script>
+/* js/core/inkstore.js */
+/* ==========================================================================
+   Handschrift in der Datenbank des Browsers (IndexedDB)
+   Der lokale Speicher (core/storage.js) fasst rund fünf Millionen Zeichen –
+   das sind etwa 4.000 kurze Striche. Die Datenbank des Browsers nimmt ein
+   Vielfaches auf. Deshalb liegen dort die Striche; alles andere bleibt, wo
+   es ist. Dieses Modul kennt nur die Datenbank: lesen, schreiben, aufräumen.
+   Was wann geschrieben wird, entscheidet core/inkvault.js.
+
+   Aufbau (Datenbank „bao.ink“):
+     blocks  [Generation, Whiteboard, Ordnungszahl] -> { s: [Strich, …] }
+     gens    Generation -> { rev, building, createdAt, writtenAt }
+
+   Eine Generation ist ein in sich geschlossener Satz Handschrift. Der
+   Bestand im lokalen Speicher nennt die Generation, zu der er gehört, und
+   ihren Stand (rev). Jede Schreibaktion ist eine Transaktion, die zuerst den
+   Stand prüft: Hat inzwischen ein anderes Fenster geschrieben, scheitert sie
+   als Ganzes, statt dessen Striche zu überschreiben.
+
+   Fehlt IndexedDB oder antwortet es nicht, meldet open() false – die App
+   bleibt dann beim bisherigen Speicher.
+   ========================================================================== */
+(function (BAO) {
+  'use strict';
+
+  var NAME = 'bao.ink';
+  var VERSION = 1;
+  var BLOCKS = 'blocks';
+  var GENS = 'gens';
+  var OPEN_TIMEOUT = 4000;        // Manche Browser beantworten open() nie – dann geht es ohne weiter.
+
+  var db = null;
+  var opening = null;
+
+  function factory() {
+    try { return window.indexedDB || null; } catch (err) { return null; }
+  }
+
+  function isQuota(err) {
+    return !!err && (err.name === 'QuotaExceededError' || err.code === 22);
+  }
+
+  /** @returns {Promise<boolean>} true, wenn die Datenbank benutzbar ist */
+  function open() {
+    if (db) return Promise.resolve(true);
+    if (opening) return opening;
+    var idb = factory();
+    if (!idb) return Promise.resolve(false);
+    opening = new Promise(function (resolve) {
+      var settled = false;
+      var request = null;
+      function finish(ok) {
+        if (settled) return;
+        settled = true;
+        opening = null;
+        window.clearTimeout(timer);
+        resolve(ok);
+      }
+      var timer = window.setTimeout(function () { finish(false); }, OPEN_TIMEOUT);
+      try {
+        request = idb.open(NAME, VERSION);
+      } catch (err) {
+        finish(false);
+        return;
+      }
+      request.onupgradeneeded = function () {
+        var fresh = request.result;
+        if (!fresh.objectStoreNames.contains(BLOCKS)) fresh.createObjectStore(BLOCKS);
+        if (!fresh.objectStoreNames.contains(GENS)) fresh.createObjectStore(GENS);
+      };
+      request.onsuccess = function () {
+        if (settled) {
+          // Zu spät: Die App arbeitet schon ohne Datenbank weiter.
+          try { request.result.close(); } catch (err) { /* gleichgültig */ }
+          return;
+        }
+        db = request.result;
+        db.onversionchange = function () {
+          // Eine neuere Programmversion will die Datenbank umbauen: nicht im Weg stehen.
+          try { db.close(); } catch (err) { /* gleichgültig */ }
+          db = null;
+        };
+        db.onclose = function () { db = null; };
+        finish(true);
+      };
+      request.onerror = function (event) {
+        if (event && event.preventDefault) event.preventDefault();
+        finish(false);
+      };
+    });
+    return opening;
+  }
+
+  function isOpen() { return !!db; }
+
+  function wholeGeneration(gen) { return window.IDBKeyRange.bound([gen], [gen, []]); }
+
+  function wholeBoard(gen, boardId) { return window.IDBKeyRange.bound([gen, boardId], [gen, boardId, []]); }
+
+  /**
+   * Liest eine Generation vollständig – Stand und Blöcke aus einem Guss.
+   * @returns {Promise<null|{rev: number, building: boolean, createdAt: string,
+   *   boards: Object<string, {order: number, strokes: object[]}[]>}>} null: unbekannt
+   */
+  function read(gen) {
+    return open().then(function (ok) {
+      if (!ok) throw new Error('Die Datenbank des Browsers ist nicht erreichbar.');
+      return new Promise(function (resolve, reject) {
+        var meta = null;
+        var keys = [];
+        var values = [];
+        var tx;
+        try {
+          tx = db.transaction([GENS, BLOCKS], 'readonly');
+          tx.objectStore(GENS).get(gen).onsuccess = function (event) { meta = event.target.result || null; };
+          tx.objectStore(BLOCKS).getAllKeys(wholeGeneration(gen)).onsuccess = function (event) { keys = event.target.result || []; };
+          tx.objectStore(BLOCKS).getAll(wholeGeneration(gen)).onsuccess = function (event) { values = event.target.result || []; };
+        } catch (err) {
+          reject(err);
+          return;
+        }
+        tx.oncomplete = function () {
+          if (!meta) { resolve(null); return; }
+          var boards = Object.create(null);
+          for (var i = 0; i < keys.length; i++) {
+            var boardId = keys[i][1];
+            (boards[boardId] || (boards[boardId] = [])).push({ order: keys[i][2], strokes: (values[i] && values[i].s) || [] });
+          }
+          resolve({ rev: meta.rev, building: !!meta.building, createdAt: meta.createdAt || '', boards: boards });
+        };
+        tx.onerror = tx.onabort = function () { reject(tx.error || new Error('Lesen fehlgeschlagen.')); };
+      });
+    });
+  }
+
+  /**
+   * Eine Schreibaktion: nur, wenn die Generation auf dem erwarteten Stand ist.
+   * @param {string} gen
+   * @param {number|null} expect – erwarteter Stand; null: Die Generation gibt es noch nicht.
+   * @param {number} next – Stand danach
+   * @param {{w: string, drop?: boolean, del?: number[], put?: Array}[]} ops – je Whiteboard:
+   *   drop: alle Blöcke löschen; del: Ordnungszahlen löschen; put: [[Ordnungszahl, Striche], …]
+   * @param {{building?: boolean}} [flags] – building: Die Generation ist noch im Aufbau.
+   * @returns {Promise<{ok: boolean, reason?: 'rev'|'quota'|'error'|'unavailable', rev?: number|null}>}
+   */
+  function write(gen, expect, next, ops, flags) {
+    return open().then(function (ok) {
+      if (!ok) return { ok: false, reason: 'unavailable' };
+      return new Promise(function (resolve) {
+        var outcome = { ok: true };
+        var tx;
+        try {
+          tx = db.transaction([GENS, BLOCKS], 'readwrite');
+        } catch (err) {
+          resolve({ ok: false, reason: 'error', error: err });
+          return;
+        }
+        var gens = tx.objectStore(GENS);
+        var blocks = tx.objectStore(BLOCKS);
+        var check = gens.get(gen);
+        check.onsuccess = function () {
+          var meta = check.result || null;
+          var found = meta ? meta.rev : null;
+          if (found !== expect) {
+            outcome = { ok: false, reason: 'rev', rev: found };
+            tx.abort();
+            return;
+          }
+          try {
+            (ops || []).forEach(function (op) {
+              if (op.drop) blocks.delete(wholeBoard(gen, op.w));
+              (op.del || []).forEach(function (order) { blocks.delete([gen, op.w, order]); });
+              (op.put || []).forEach(function (pair) { blocks.put({ s: pair[1] }, [gen, op.w, pair[0]]); });
+            });
+            var now = new Date().toISOString();
+            gens.put({
+              rev: next,
+              building: !!(flags && flags.building),
+              createdAt: meta && meta.createdAt ? meta.createdAt : now,
+              writtenAt: now
+            }, gen);
+          } catch (err) {
+            outcome = { ok: false, reason: isQuota(err) ? 'quota' : 'error', error: err };
+            try { tx.abort(); } catch (ignored) { /* schon beendet */ }
+          }
+        };
+        tx.oncomplete = function () { resolve(outcome); };
+        // Scheitert eine einzelne Anweisung, bricht die Transaktion von selbst ab – als Ganzes.
+        tx.onabort = function () {
+          if (outcome.ok) outcome = { ok: false, reason: isQuota(tx.error) ? 'quota' : 'error', error: tx.error };
+          resolve(outcome);
+        };
+      });
+    });
+  }
+
+  /** @returns {Promise<{gen: string, rev: number, building: boolean, createdAt: string, writtenAt: string}[]>} */
+  function list() {
+    return open().then(function (ok) {
+      if (!ok) return [];
+      return new Promise(function (resolve) {
+        var keys = [];
+        var values = [];
+        var tx;
+        try {
+          tx = db.transaction([GENS], 'readonly');
+          tx.objectStore(GENS).getAllKeys().onsuccess = function (event) { keys = event.target.result || []; };
+          tx.objectStore(GENS).getAll().onsuccess = function (event) { values = event.target.result || []; };
+        } catch (err) {
+          resolve([]);
+          return;
+        }
+        tx.oncomplete = function () {
+          resolve(keys.map(function (gen, i) {
+            var meta = values[i] || {};
+            return { gen: gen, rev: meta.rev, building: !!meta.building, createdAt: meta.createdAt || '', writtenAt: meta.writtenAt || '' };
+          }));
+        };
+        tx.onerror = tx.onabort = function () { resolve([]); };
+      });
+    });
+  }
+
+  /** Entfernt eine Generation mit allen Blöcken. */
+  function remove(gen) {
+    return open().then(function (ok) {
+      if (!ok) return false;
+      return new Promise(function (resolve) {
+        var tx;
+        try {
+          tx = db.transaction([GENS, BLOCKS], 'readwrite');
+          tx.objectStore(GENS).delete(gen);
+          tx.objectStore(BLOCKS).delete(wholeGeneration(gen));
+        } catch (err) {
+          resolve(false);
+          return;
+        }
+        tx.oncomplete = function () { resolve(true); };
+        tx.onerror = tx.onabort = function () { resolve(false); };
+      });
+    });
+  }
+
+  /** Wie viel Platz belegt die App, wie viel gibt der Browser? null: nicht zu erfahren. */
+  function estimate() {
+    try {
+      if (!window.navigator || !window.navigator.storage || !window.navigator.storage.estimate) return Promise.resolve(null);
+      return window.navigator.storage.estimate().then(function (result) {
+        return result && isFinite(result.usage) && isFinite(result.quota) ? { usage: result.usage, quota: result.quota } : null;
+      }, function () { return null; });
+    } catch (err) {
+      return Promise.resolve(null);
+    }
+  }
+
+  /**
+   * Bittet den Browser, die Daten nicht von sich aus zu räumen, wenn der
+   * Datenträger voll wird. Chrome, Edge und Safari entscheiden das ohne
+   * Rückfrage. Firefox fragt die Lehrkraft – mitten im Unterricht käme das
+   * aus heiterem Himmel, deshalb unterbleibt die Bitte dort.
+   * @returns {Promise<boolean|null>} null: Die Bitte wurde nicht gestellt.
+   */
+  function keep() {
+    try {
+      var manager = window.navigator && window.navigator.storage;
+      if (!manager || !manager.persist) return Promise.resolve(null);
+      if (/\bFirefox\//.test(window.navigator.userAgent || '')) return Promise.resolve(null);
+      return manager.persist().then(function (granted) { return !!granted; }, function () { return null; });
+    } catch (err) {
+      return Promise.resolve(null);
+    }
+  }
+
+  BAO.inkStore = {
+    NAME: NAME,
+    open: open,
+    isOpen: isOpen,
+    read: read,
+    write: write,
+    list: list,
+    remove: remove,
+    estimate: estimate,
+    keep: keep
+  };
+})(window.BAO = window.BAO || {});
+
+  </script>
+  <script>
+/* js/core/inkvault.js */
+/* ==========================================================================
+   Handschrift ablegen – die Schreibseite eines Fensters
+   Der Zustandsspeicher (core/store.js) hält alle Striche im Arbeitsspeicher.
+   Dieses Modul sorgt dafür, dass die Datenbank des Browsers (core/inkstore.js)
+   dasselbe enthält – und zwar so, dass ein Strich mehr nur einen Block
+   kostet (core/inklayout.js).
+
+   Begriffe:
+     Generation  ein in sich geschlossener Satz Handschrift in der Datenbank.
+                 Im laufenden Betrieb wird sie fortgeschrieben; wer einen
+                 fremden oder ersetzten Stand übernimmt, beginnt eine neue.
+                 Die alte bleibt unberührt liegen – auf sie verweisen die
+                 Sicherheitskopie und die beiseitegelegten Stände.
+     Stand (rev) zählt die Schreibaktionen einer Generation. Jede Aktion
+                 nennt den Stand, auf dem sie aufbaut. Hat ein anderes
+                 Fenster dazwischen geschrieben, scheitert sie – dann ist
+                 dieses Fenster „unterbrochen“ (broken), bis der
+                 Zustandsspeicher entschieden hat, wie es weitergeht.
+
+   Aufträge laufen streng nacheinander. sync() und takeover() rechnen sofort
+   und merken sich, was nach allen Aufträgen in der Datenbank stehen wird;
+   geschrieben wird im Hintergrund.
+   ========================================================================== */
+(function (BAO) {
+  'use strict';
+
+  var BATCH = 1500;                    // Striche je Transaktion beim Aufbau einer Generation
+
+  /* Wartezeiten in Millisekunden – als Objekt, damit Prüfungen sie verkürzen können. */
+  var timing = {
+    retry: [120, 400, 1200]            // wenn die Datenbank hinter dem Bestand zurückliegt: so oft und so lange nachsehen
+  };
+
+  var gen = '';                        // Generation, die dieses Fenster fortschreibt ('' = keine)
+  var rev = 0;                         // ihr Stand nach allen Aufträgen
+  var confirmed = 0;                   // ihr Stand, soweit die Datenbank ihn bestätigt hat
+  var confirmedCounts = {};            // Strichzahl je Whiteboard zu diesem bestätigten Stand
+  var layouts = Object.create(null);   // Whiteboard -> Aufteilung nach allen Aufträgen
+  var building = false;                // Die Generation entsteht gerade erst.
+  var broken = null;                   // { reason, rev } seit einem Fehlschlag
+  var deadGens = Object.create(null);  // Generationen, deren Auftragskette gerissen ist
+  var chain = Promise.resolve();
+  var pending = 0;
+  var waiters = [];
+  var onFail = null;
+
+  function db() { return BAO.inkStore; }
+
+  /** Strichzahl je Whiteboard – nur, wo es Striche gibt. */
+  function countsOf(boards) {
+    var counts = {};
+    (boards || []).forEach(function (board) {
+      if (board.strokes && board.strokes.length) counts[board.id] = board.strokes.length;
+    });
+    return counts;
+  }
+
+  function settle() {
+    if (pending > 0) return;
+    var list = waiters;
+    waiters = [];
+    list.forEach(function (fn) {
+      try { fn(); } catch (err) { console.error('Fehler nach dem Ablegen der Handschrift:', err); }
+    });
+  }
+
+  function fail(target, result) {
+    deadGens[target] = true;
+    if (target !== gen) return;
+    broken = { reason: result.reason || 'error', rev: result.rev === undefined ? null : result.rev };
+    building = false;
+    if (onFail) {
+      try { onFail(broken); } catch (err) { console.error('Fehler in der Fehlerbehandlung der Handschrift:', err); }
+    }
+  }
+
+  /** Reiht einen Auftrag für eine Generation ein. job() liefert Promise<{ok, …}>. */
+  function enqueue(target, job, done) {
+    pending += 1;
+    chain = chain.then(function () {
+      if (deadGens[target]) return { ok: false, reason: 'skipped' };
+      return job();
+    }).then(function (result) { return result; }, function (err) {
+      return { ok: false, reason: 'error', error: err };
+    }).then(function (result) {
+      pending -= 1;
+      if (result.ok) {
+        if (done) done();
+      } else if (result.reason !== 'skipped') {
+        fail(target, result);
+      }
+      settle();
+    });
+  }
+
+  /**
+   * Dieses Fenster schreibt ab jetzt die gelesene Generation fort.
+   * @param {string} nextGen
+   * @param {number} nextRev – der Stand, mit dem sie gelesen wurde
+   * @param {Object<string, object>} nextLayouts – Aufteilung je Whiteboard (inkLayout.fromBlocks)
+   */
+  function attach(nextGen, nextRev, nextLayouts) {
+    gen = nextGen;
+    rev = nextRev;
+    confirmed = nextRev;
+    layouts = nextLayouts || Object.create(null);
+    confirmedCounts = countsOf(Object.keys(layouts).map(function (id) { return { id: id, strokes: layouts[id].strokes }; }));
+    building = false;
+    broken = null;
+  }
+
+  /** Keine Generation: Die Handschrift liegt (wieder) im lokalen Speicher. */
+  function detach() {
+    gen = '';
+    rev = 0;
+    confirmed = 0;
+    confirmedCounts = {};
+    layouts = Object.create(null);
+    building = false;
+    broken = null;
+  }
+
+  /** Steht in der Datenbank (nach allen Aufträgen) genau diese Handschrift? */
+  function inSync(whiteboards) {
+    if (!gen || broken) return false;
+    var seen = 0;
+    var list = whiteboards || [];
+    for (var i = 0; i < list.length; i++) {
+      var layout = layouts[list[i].id];
+      if (!layout || layout.strokes !== list[i].strokes) return false;
+      seen += 1;
+    }
+    return seen === Object.keys(layouts).length;
+  }
+
+  /**
+   * Bringt die Generation auf den Stand dieser Whiteboards.
+   * @returns {boolean} true, wenn dafür etwas zu schreiben war
+   */
+  function sync(whiteboards) {
+    if (!gen || broken) return false;
+    var ops = [];
+    var next = Object.create(null);
+    var changed = false;
+    (whiteboards || []).forEach(function (board) {
+      var before = layouts[board.id] || null;
+      var plan = BAO.inkLayout.plan(before, board.strokes);
+      if (!plan) { next[board.id] = before; return; }
+      next[board.id] = plan.layout;
+      if (!before || plan.layout !== before) changed = true;
+      if (plan.reset || plan.put.length || plan.del.length) {
+        // Ein Whiteboard, das die Datenbank noch nicht kennt, braucht kein Löschen.
+        ops.push({ w: board.id, drop: plan.reset && !!before, del: plan.del, put: plan.put });
+      }
+    });
+    Object.keys(layouts).forEach(function (id) {
+      if (next[id] !== undefined) return;
+      changed = true;
+      if (layouts[id].orders.length) ops.push({ w: id, drop: true });
+    });
+    if (changed) layouts = next;
+    if (!ops.length) return false;
+
+    var target = gen;
+    var from = rev;
+    var to = rev + 1;
+    var counts = countsOf(whiteboards);
+    rev = to;
+    enqueue(target, function () { return db().write(target, from, to, ops); }, function () {
+      if (target === gen && to > confirmed) { confirmed = to; confirmedCounts = counts; }
+    });
+    return true;
+  }
+
+  /**
+   * Beginnt eine neue Generation mit der gesamten Handschrift. Die bisherige
+   * bleibt, wie sie ist. Bis der Aufbau bestätigt ist, darf kein Bestand auf
+   * die neue verweisen (siehe settled()).
+   * @returns {string} die neue Generation
+   */
+  function takeover(whiteboards) {
+    var target = BAO.util.uid('ink');
+    var boards = (whiteboards || []).map(function (board) { return { id: board.id, strokes: board.strokes }; });
+    var counts = countsOf(boards);
+    gen = target;
+    rev = 1;
+    confirmed = 0;
+    confirmedCounts = {};
+    broken = null;
+    building = true;
+    layouts = Object.create(null);
+    boards.forEach(function (board) { layouts[board.id] = BAO.inkLayout.fresh(board.strokes).layout; });
+
+    enqueue(target, function () {
+      // In Portionen: Eine einzige Transaktion mit zehntausenden Strichen
+      // hielte den Browser spürbar an.
+      var batches = [];
+      var ops = [];
+      var load = 0;
+      boards.forEach(function (board) {
+        BAO.inkLayout.fresh(board.strokes).put.forEach(function (pair) {
+          var last = ops[ops.length - 1];
+          if (!last || last.w !== board.id) { last = { w: board.id, put: [] }; ops.push(last); }
+          last.put.push(pair);
+          load += pair[1].length;
+          if (load >= BATCH) { batches.push(ops); ops = []; load = 0; }
+        });
+      });
+      var step = db().write(target, null, 0, [], { building: true });
+      batches.forEach(function (batch) {
+        step = step.then(function (result) {
+          return result.ok ? db().write(target, 0, 0, batch, { building: true }) : result;
+        });
+      });
+      return step.then(function (result) {
+        return result.ok ? db().write(target, 0, 1, ops) : result;
+      });
+    }, function () {
+      if (target !== gen) return;
+      building = false;
+      if (confirmed < 1) { confirmed = 1; confirmedCounts = counts; }
+    });
+    return target;
+  }
+
+  /**
+   * Verweis für den Bestand im lokalen Speicher: Generation, Stand und
+   * Strichzahlen. Genannt wird nur ein Stand, den die Datenbank bestätigt
+   * hat – ist noch etwas unterwegs, der davor. Was unterwegs ist, kommt in
+   * aller Regel trotzdem an; beim Lesen zählt dann der Stand der Datenbank.
+   * (Während eine Generation erst entsteht, gibt es noch keinen Stand, auf
+   * den sich verweisen ließe: siehe isBuilding().)
+   */
+  function ref(whiteboards) {
+    if (rev === confirmed) return { gen: gen, rev: rev, counts: countsOf(whiteboards) };
+    return { gen: gen, rev: confirmed, counts: confirmedCounts };
+  }
+
+  function isRef(value) {
+    return !!value && typeof value === 'object' && typeof value.gen === 'string' && !!value.gen
+      && typeof value.rev === 'number' && isFinite(value.rev);
+  }
+
+  /** Ist alles, was in Auftrag gegeben wurde, in der Datenbank angekommen? */
+  function settled() { return pending === 0; }
+
+  function whenSettled(fn) {
+    if (pending === 0) { fn(); return; }
+    waiters.push(fn);
+  }
+
+  /**
+   * Liest die Handschrift zu einem Verweis.
+   * status: 'ok'          – die Datenbank hat mindestens den genannten Stand
+   *         'behind'      – sie liegt dahinter zurück (zuletzt Geschriebenes fehlt)
+   *         'missing'     – die Generation gibt es nicht (mehr)
+   *         'unavailable' – die Datenbank lässt sich nicht lesen
+   * @returns {Promise<{status: string, rev: number|null, layouts: Object<string, object>}>}
+   */
+  function load(reference, tries) {
+    var delays = timing.retry;
+    var left = tries === undefined ? delays.length : Math.min(tries, delays.length);
+    return db().read(reference.gen).then(function (found) {
+      if (!found || found.building) return { status: 'missing', rev: null, layouts: Object.create(null) };
+      if (found.rev < reference.rev && left > 0) {
+        // Ein anderes Fenster ist vielleicht noch mitten im Schreiben.
+        return new Promise(function (resolve) {
+          window.setTimeout(resolve, delays[delays.length - left]);
+        }).then(function () { return load(reference, left - 1); });
+      }
+      var result = Object.create(null);
+      Object.keys(found.boards).forEach(function (id) {
+        result[id] = BAO.inkLayout.fromBlocks(found.boards[id]);
+      });
+      return { status: found.rev < reference.rev ? 'behind' : 'ok', rev: found.rev, layouts: result };
+    }, function () {
+      return { status: 'unavailable', rev: null, layouts: Object.create(null) };
+    });
+  }
+
+  BAO.inkVault = {
+    attach: attach,
+    detach: detach,
+    inSync: inSync,
+    sync: sync,
+    takeover: takeover,
+    ref: ref,
+    isRef: isRef,
+    settled: settled,
+    whenSettled: whenSettled,
+    load: load,
+    generation: function () { return gen; },
+    /** rev: Stand nach allen Aufträgen; confirmed: von der Datenbank bestätigt. */
+    mark: function () { return { rev: rev, confirmed: confirmed }; },
+    isBuilding: function () { return building; },
+    failure: function () { return broken; },
+    layoutOf: function (id) { return layouts[id] || null; },
+    onFailure: function (fn) { onFail = fn; },
+    timing: timing
+  };
+})(window.BAO = window.BAO || {});
+
+  </script>
+  <script>
 /* js/core/store.js */
 /* ==========================================================================
    Zustandsspeicher
    Ein einziger Zustand, veränderbar nur über commit(). Jeder commit legt eine
    Momentaufnahme für „Rückgängig“ an und speichert verzögert lokal.
 
-   Drei Zusagen schützen den Bestand:
+   Die Handschrift ist davon ausgenommen, was das Kopieren angeht: Striche
+   und Strichlisten sind eingefroren und werden zwischen dem Zustand, seinem
+   Entwurf und den Momentaufnahmen geteilt. Ein Strich mehr kostet damit
+   gleich viel, ob das Whiteboard zehn Striche trägt oder zehntausend. Wer
+   Striche ändert, setzt eine neue Liste ein (board.strokes = …) und neue
+   Strichobjekte an die Stelle der alten.
+
+   Abgelegt wird an zwei Orten: Der Bestand liegt als ein Dokument im lokalen
+   Speicher (core/storage.js), die Striche liegen in der Datenbank des
+   Browsers (core/inkstore.js, core/inkvault.js). Das Dokument nennt, zu
+   welcher Handschrift es gehört („inkStore“: Generation, Stand, Strichzahl
+   je Whiteboard). Gibt es die Datenbank nicht, stehen die Striche wie
+   früher im Dokument selbst.
+
+   Vier Zusagen schützen den Bestand:
    1. Was diese Programmversion nicht unverändert übernehmen kann – ein
       beschädigter, teilweise unlesbarer oder neuerer Bestand –, wird nicht
       überschrieben, bevor die Lehrkraft entschieden hat. Bis dahin ist der
@@ -2765,6 +3608,12 @@ body[data-projecting="true"] .toast-root { display: none; }
       über etwas hinweg, das ein anderes Fenster inzwischen abgelegt hat.
    3. Was dabei geschieht, erfährt die Oberfläche sofort: der Speicherstand
       über das Ereignis „bao:storage“, besondere Vorfälle über „bao:incident“.
+   4. Das Dokument verweist nur auf Handschrift, die in der Datenbank
+      angekommen ist: erst die Striche, dann das Dokument. Ist die Datenbank
+      beim Lesen weiter als das Dokument, zählt ihr Stand. Wer einen fremden
+      oder ersetzten Stand übernimmt, beginnt eine neue Generation; die
+      bisherige bleibt für die Sicherheitskopie und für beiseitegelegte
+      Stände unberührt liegen.
    ========================================================================== */
 (function (BAO) {
   'use strict';
@@ -2772,6 +3621,7 @@ body[data-projecting="true"] .toast-root { display: none; }
   var util = BAO.util;
   var schema = BAO.schema;
   var storage = BAO.storage;
+  var vault = BAO.inkVault;
 
   var state = null;
   var listeners = [];
@@ -2789,6 +3639,24 @@ body[data-projecting="true"] .toast-root { display: none; }
   var hold = null;               // { reason, raw, … } – solange gesetzt, wird nichts geschrieben
   var replacing = false;         // replaceState läuft: Es meldet selbst, was aus der Sicherheitskopie wurde.
 
+  var inkMode = 'inline';        // Wo die Striche liegen: 'inline' im Dokument, 'idb' in der Datenbank des Browsers
+  var needTakeover = false;      // Beim nächsten Ablegen beginnt eine neue Generation der Handschrift.
+  var incoming = null;           // { raw } – ein fremder Stand wird gerade aus der Datenbank vervollständigt
+  var inkWait = false;           // Das Dokument wartet darauf, dass die Datenbank die Striche bestätigt.
+  var inkRetried = false;        // Nach einem Fehlschlag der Datenbank lief schon ein zweiter Anlauf.
+  var migrating = false;         // Die Striche ziehen gerade aus dem Dokument in die Datenbank um.
+  var migrationOff = false;      // In dieser Sitzung nicht (mehr) umziehen.
+  var stallTimer = null;
+  var readyWaiters = [];
+  var earlySettings = null;      // die Einstellungen aus dem Dokument, solange der Bestand noch geladen wird
+
+  /* Wartezeiten in Millisekunden – als Objekt, damit Prüfungen sie verkürzen können. */
+  var timing = {
+    stall: [350, 1200],          // nach einem Schreibkonflikt in der Datenbank: so lange auf den Bestand des anderen Fensters warten
+    cleanup: 8000,               // nach dem Start: verwaiste Generationen aufräumen
+    cleanupAge: 10 * 60 * 1000   // nur, was so lange nicht mehr beschrieben wurde
+  };
+
   var SESSION_MESSAGE = 'Der Browser erlaubt keine lokale Speicherung. Die Daten bleiben nur für diese Sitzung erhalten – bitte exportieren.';
 
   var HOLD_MESSAGES = {
@@ -2800,6 +3668,73 @@ body[data-projecting="true"] .toast-root { display: none; }
   };
 
   var persist = util.debounce(function () { persistNow(); }, 300);
+
+  /* --- Handschrift: geteilt statt kopiert -------------------------------------------
+     Alles außer den Strichen wird wie bisher über JSON kopiert – das ist bei
+     einigen hundert Kilobyte eine Sache von Millisekunden. Die Striche machen
+     den Bestand groß; sie wandern deshalb als Verweis mit. */
+
+  var NO_STROKES = Object.freeze([]);
+
+  /**
+   * Der Bestand ohne Striche – eine flache Hülle, nur zum Schreiben als JSON.
+   * keepPlace: Das Feld bleibt als Platzhalter stehen. Wer die Striche später
+   * wieder einsetzt (fromSnapshot), erhält so dieselbe Reihenfolge der Felder
+   * wie zuvor – und damit denselben Text, wenn der Bestand abgelegt wird.
+   */
+  function withoutInk(source, keepPlace) {
+    var copy = Object.assign({}, source);
+    copy.whiteboards = (source.whiteboards || []).map(function (wb) {
+      var bare = Object.assign({}, wb);
+      bare.strokes = keepPlace ? 0 : undefined;  // undefined: JSON lässt das Feld weg
+      return bare;
+    });
+    return copy;
+  }
+
+  /** Strichlisten je Whiteboard, als Verweis. */
+  function inkOf(source) {
+    var ink = Object.create(null);
+    (source.whiteboards || []).forEach(function (wb) { ink[wb.id] = wb.strokes; });
+    return ink;
+  }
+
+  function attachInk(target, ink) {
+    (target.whiteboards || []).forEach(function (wb) { wb.strokes = ink[wb.id] || NO_STROKES; });
+    return target;
+  }
+
+  /**
+   * Friert ein, was an Strichen neu ist. Danach lässt sich keine Liste und
+   * kein Strich mehr an Ort und Stelle ändern – nur die Punktreihen bleiben
+   * gewöhnliche Zahlenreihen, weil eingefrorene das Zeichnen verlangsamen.
+   */
+  function sealInk(target) {
+    (target.whiteboards || []).forEach(function (wb) {
+      var strokes = wb.strokes;
+      if (!Array.isArray(strokes)) { wb.strokes = NO_STROKES; return; }
+      if (Object.isFrozen(strokes)) return;
+      for (var i = 0; i < strokes.length; i++) {
+        if (strokes[i] && !Object.isFrozen(strokes[i])) Object.freeze(strokes[i]);
+      }
+      Object.freeze(strokes);
+    });
+    return target;
+  }
+
+  /** Momentaufnahme für „Rückgängig“: der Text ohne Striche, die Striche als Verweis. */
+  function snapshotOf(source) { return { light: JSON.stringify(withoutInk(source, true)), ink: inkOf(source) }; }
+
+  function fromSnapshot(snapshot) { return attachInk(JSON.parse(snapshot.light), snapshot.ink); }
+
+  /** Der vollständige Bestand einer Momentaufnahme als Text (für eine Datei). */
+  function snapshotText(snapshot) { return JSON.stringify(fromSnapshot(snapshot)); }
+
+  function countStrokes(source) {
+    return ((source && source.whiteboards) || []).reduce(function (sum, wb) {
+      return sum + (wb.strokes ? wb.strokes.length : 0);
+    }, 0);
+  }
 
   /* --- Meldungen an die Oberfläche ---------------------------------------------- */
 
@@ -2834,7 +3769,96 @@ body[data-projecting="true"] .toast-root { display: none; }
     });
   }
 
-  /* --- Lesen ---------------------------------------------------------------------- */
+  /* --- Das abgelegte Dokument --------------------------------------------------------
+     Mit Datenbank steht im Dokument statt der Striche ein Verweis:
+       "inkStore": { "gen": Generation, "rev": Stand, "counts": { Whiteboard: Strichzahl } }
+     Die Strichzahlen dienen der Kontrolle beim Lesen: Fehlt etwas, wird es
+     gemeldet, statt dass ein Whiteboard stillschweigend leerer erscheint. */
+
+  var INK_KEY = 'inkStore';
+  var INK_PATTERN = /"inkStore":\{"gen":"([^"]+)"/g;
+
+  /** Der Bestand als Text, wie er im lokalen Speicher liegt. */
+  function serialize(source) {
+    if (inkMode !== 'idb') return JSON.stringify(source);
+    var light = withoutInk(source);
+    light[INK_KEY] = vault.ref(source.whiteboards);
+    return JSON.stringify(light);
+  }
+
+  /** Zerlegt den abgelegten Text in das Dokument und – falls vorhanden – den Verweis auf die Handschrift. */
+  function parseStored(raw) {
+    var data;
+    try { data = JSON.parse(raw); }
+    catch (err) { return { problem: 'corrupt', error: err }; }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return { problem: 'corrupt' };
+    var ref = null;
+    var lost = false;
+    if (INK_KEY in data) {
+      if (vault.isRef(data[INK_KEY])) ref = data[INK_KEY];
+      else lost = true;
+      delete data[INK_KEY];
+    }
+    return { data: data, ref: ref, lost: lost };
+  }
+
+  function strokeWord(n) { return n.toLocaleString('de-DE') + ' ' + (n === 1 ? 'Strich' : 'Striche'); }
+
+  function boardWord(n) { return n === 1 ? 'einem Whiteboard' : n + ' Whiteboards'; }
+
+  /**
+   * Setzt die gelesene Handschrift in das Dokument ein und hält fest, was fehlt.
+   * @returns {{gen: string, rev: number|null, layouts: object, usable: boolean, reachable: boolean,
+   *   status: string, lost: Object<string, number>}} status: wie vault.load, dazu 'short' (die
+   *   Generation ist da, aber es fehlen Striche); lost: fehlende Striche je Whiteboard
+   */
+  function placeInk(data, ref, loaded, warnings) {
+    var layouts = loaded.layouts;
+    var counts = (ref.counts && typeof ref.counts === 'object') ? ref.counts : {};
+    var exact = loaded.status !== 'ok' || loaded.rev === ref.rev;   // Ist die Datenbank weiter, zählt ihr Stand.
+    var expectedAll = 0;
+    var expectedBoards = 0;
+    var missing = 0;
+    var affected = 0;
+    var lost = {};
+    (Array.isArray(data.whiteboards) ? data.whiteboards : []).forEach(function (wb) {
+      if (!wb || typeof wb !== 'object') return;
+      var layout = layouts[wb.id] || (layouts[wb.id] = BAO.inkLayout.fromBlocks([]));
+      wb.strokes = layout.strokes;
+      var expected = Number(counts[wb.id]) || 0;
+      if (expected > 0) { expectedAll += expected; expectedBoards += 1; }
+      if (exact && layout.strokes.length < expected) {
+        missing += expected - layout.strokes.length;
+        affected += 1;
+        lost[wb.id] = expected - layout.strokes.length;
+      }
+    });
+    if (loaded.status === 'unavailable') {
+      if (expectedAll) {
+        warnings.push('Die Handschrift (' + strokeWord(expectedAll) + ' auf ' + boardWord(expectedBoards)
+          + ') liegt in der Datenbank des Browsers, und die lässt sich gerade nicht lesen. Die Whiteboards erscheinen '
+          + 'deshalb leer. Oft hilft es, alle Fenster der App zu schließen und sie neu zu öffnen.');
+      }
+    } else if (loaded.status === 'missing') {
+      if (expectedAll) {
+        warnings.push('Die Handschrift (' + strokeWord(expectedAll) + ' auf ' + boardWord(expectedBoards)
+          + ') ist in der Datenbank des Browsers nicht mehr zu finden. Die Whiteboards erscheinen deshalb leer.');
+      }
+    } else if (missing) {
+      warnings.push('Auf ' + boardWord(affected) + ' ' + (missing === 1 ? 'fehlt ein Strich' : 'fehlen ' + strokeWord(missing))
+        + ': Die Datenbank des Browsers hat nicht alles erhalten, was zuletzt gezeichnet wurde.');
+    } else if (loaded.status === 'behind') {
+      warnings.push('Die letzte Änderung an der Handschrift (verschobene, umgefärbte oder radierte Striche) '
+        + 'ist in der Datenbank des Browsers nicht angekommen.');
+    }
+    return {
+      gen: ref.gen, rev: loaded.rev, layouts: layouts,
+      usable: loaded.status === 'ok',
+      reachable: loaded.status !== 'unavailable',
+      status: loaded.status === 'ok' && missing ? 'short' : loaded.status,
+      lost: lost
+    };
+  }
 
   /**
    * Deutet einen abgelegten Bestand.
@@ -2842,32 +3866,90 @@ body[data-projecting="true"] .toast-root { display: none; }
    *          'corrupt'  – nicht lesbar
    *          'newer'    – aus einer neueren Programmversion
    *          'repaired' – lesbar, aber erst nach Reparaturen (warnings)
+   * @param {object} parsed – Ergebnis von parseStored
+   * @param {object|null} loaded – die Handschrift dazu (vault.load); null, wenn sie im Dokument steht
    */
-  function interpret(raw) {
-    var data;
-    try { data = JSON.parse(raw); }
-    catch (err) { return { problem: 'corrupt', error: err }; }
-    if (!data || typeof data !== 'object' || Array.isArray(data)) return { problem: 'corrupt' };
+  function finishInterpret(parsed, loaded) {
+    if (parsed.problem) return parsed;
+    var data = parsed.data;
+    var inkWarnings = [];
+    var link = null;
     try {
+      if (parsed.ref) {
+        link = placeInk(data, parsed.ref, loaded, inkWarnings);
+      } else if (parsed.lost) {
+        inkWarnings.push('Der Verweis auf die Handschrift in der Datenbank des Browsers war beschädigt. '
+          + 'Die Whiteboards erscheinen deshalb leer.');
+      }
       var version = data.schemaVersion;
       var migrated = BAO.migrations.migrate(data);
       var checked = schema.validateState(migrated.state);
       if (!checked.state) return { problem: 'corrupt' };
-      if (migrated.error) return { problem: 'newer', state: checked.state, version: version, message: migrated.error };
+      if (migrated.error) {
+        return { problem: 'newer', state: checked.state, version: version, message: migrated.error, link: link };
+      }
+      var warnings = inkWarnings.concat(checked.warnings);
       return {
-        problem: checked.warnings.length ? 'repaired' : null,
-        state: checked.state, warnings: checked.warnings, applied: migrated.applied
+        problem: warnings.length ? 'repaired' : null,
+        state: checked.state, warnings: warnings, applied: migrated.applied, link: link,
+        // Fehlt Handschrift? only: Sonst ist der Bestand in Ordnung.
+        ink: inkWarnings.length
+          ? { status: link ? link.status : 'missing', lost: link ? link.lost : {}, only: !checked.warnings.length }
+          : null
       };
     } catch (err) {
       return { problem: 'corrupt', error: err };
     }
   }
 
+  /**
+   * Verweist ein fremder Stand auf genau die Handschrift, die dieses Fenster
+   * im Arbeitsspeicher hält? Dann braucht es die Datenbank nicht.
+   */
+  function ownInk(ref) {
+    if (inkMode !== 'idb' || !state || ref.gen !== vault.generation()) return null;
+    var mark = vault.mark();
+    if (ref.rev !== mark.rev || mark.rev !== mark.confirmed || !vault.inSync(state.whiteboards)) return null;
+    var layouts = Object.create(null);
+    state.whiteboards.forEach(function (wb) { layouts[wb.id] = vault.layoutOf(wb.id); });
+    return { status: 'ok', rev: ref.rev, layouts: layouts };
+  }
+
+  /**
+   * Deutet einen Stand, den ein anderes Fenster abgelegt hat, und ruft then
+   * mit dem Ergebnis – sofort, wenn die Striche im Dokument stehen oder
+   * unverändert die eigenen sind, sonst sobald sie aus der Datenbank gelesen
+   * sind. Bis dahin wird nichts geschrieben (incoming).
+   */
+  function receive(raw, then) {
+    var parsed = parseStored(raw);
+    if (parsed.problem || !parsed.ref) { then(finishInterpret(parsed, null)); return; }
+    var own = ownInk(parsed.ref);
+    if (own) { then(finishInterpret(parsed, own)); return; }
+    var ticket = { raw: raw };
+    incoming = ticket;
+    vault.load(parsed.ref).then(function (loaded) {
+      if (incoming !== ticket) return;            // überholt: Ein neuerer Stand wird schon gelesen.
+      incoming = null;
+      var current = storage.isAvailable() ? storage.readRaw() : raw;
+      if (current !== raw) { externalChange(current); return; }
+      then(finishInterpret(parsed, loaded));
+    });
+  }
+
   /* --- Anhalten ------------------------------------------------------------------- */
+
+  function holdMessage(held) {
+    if (held.reason === 'repaired' && held.ink && held.ink.only) {
+      if (held.ink.status === 'unavailable') return 'Die Handschrift lässt sich gerade nicht lesen. Bis zur Entscheidung wird nichts gespeichert.';
+      if (held.ink.status === 'missing') return 'Die Handschrift ist nicht mehr zu finden. Bis zur Entscheidung wird nichts gespeichert.';
+    }
+    return HOLD_MESSAGES[held.reason] || '';
+  }
 
   function beginHold(next, announce) {
     hold = next;
-    setStorage('hold', next.reason, HOLD_MESSAGES[next.reason] || '');
+    setStorage('hold', next.reason, holdMessage(next));
     emitStorage();
     if (announce) incident('hold', { reason: next.reason });
   }
@@ -2881,11 +3963,15 @@ body[data-projecting="true"] .toast-root { display: none; }
       version: hold.version,
       warnings: (hold.warnings || []).slice(),
       size: hold.raw ? hold.raw.length : 0,
-      unsaved: dirty
+      unsaved: dirty,
+      // Nur beim Start: Fehlt Handschrift? '' | 'unavailable' | 'missing' | 'behind' | 'short'
+      ink: hold.ink ? hold.ink.status : '',
+      inkOnly: !!(hold.ink && hold.ink.only),
+      inkLost: hold.ink ? Object.assign({}, hold.ink.lost) : {}
     };
   }
 
-  /** Der unveränderte Stand, um den es beim Anhalten geht (zum Herunterladen). */
+  /** Der unveränderte Stand, um den es beim Anhalten geht (zum Herunterladen, siehe completeRaw). */
   function heldRaw() { return hold && hold.raw ? hold.raw : null; }
 
   /**
@@ -2913,6 +3999,8 @@ body[data-projecting="true"] .toast-root { display: none; }
 
     lastRaw = storage.readRaw();           // null, wenn der alte Stand umgezogen ist
     dirty = true;
+    // Die Handschrift des alten Stands bleibt, wie sie ist – er verweist weiter auf sie.
+    if (inkMode === 'idb') needTakeover = true;
     persist.cancel();
     persistNow();
     if (storageKind === 'quota' && copy.kept && held.reason !== 'corrupt') {
@@ -2927,6 +4015,34 @@ body[data-projecting="true"] .toast-root { display: none; }
     return copy;
   }
 
+  /** Setzt die Entscheidung „zwei Fenster“ um, sobald der Stand des anderen Fensters vollständig vorliegt. */
+  function settleConflict(held, choice) {
+    if (choice === 'theirs' && held.incoming) {
+      hold = null;
+      adopt(held.incoming, held.raw, held.link);
+      return { reason: 'conflict', choice: 'theirs' };
+    }
+
+    var merged = choice === 'merge' && held.incoming;
+    if (merged) {
+      // Grundlage ist dieses Fenster; aus dem anderen kommt hinzu, was hier
+      // fehlt oder dort jünger ist (dieselben Regeln wie beim Einlesen).
+      state = sealInk(BAO.backup.merge(state, held.incoming).state);
+      undoStack.length = 0;
+      redoStack.length = 0;
+    }
+    hold = null;
+    setStorage('ok', '', '');
+    lastRaw = held.raw;
+    dirty = true;
+    if (inkMode === 'idb') needTakeover = true;
+    persist.cancel();
+    persistNow();
+    emitStorage();                         // Das Anhalten ist vorbei – auch wenn das Dokument erst gleich folgt.
+    if (merged) notify({ reason: 'external', merged: true });
+    return { reason: 'conflict', choice: merged ? 'merge' : 'mine' };
+  }
+
   /**
    * Beendet das Anhalten mit einer Entscheidung.
    *   'corrupt'  – „neu beginnen“: Der frische Bestand wird abgelegt.
@@ -2935,6 +4051,8 @@ body[data-projecting="true"] .toast-root { display: none; }
    *                Fensters) oder 'mine' (der dieses Fensters).
    * 'newer' und 'foreign' enden nur durch Neuladen oder durch replaceState.
    * @returns {object|null} Auskunft über das Ergebnis; null, wenn nichts geschah.
+   *   waiting: true – die Entscheidung steht, umgesetzt wird sie, sobald der
+   *   Stand des anderen Fensters aus der Datenbank gelesen ist.
    */
   function resolveHold(choice) {
     if (!hold) return null;
@@ -2947,42 +4065,63 @@ body[data-projecting="true"] .toast-root { display: none; }
 
     if (held.reason !== 'conflict') return null;
 
-    // Hat sich seit der Rückfrage wieder etwas getan, gilt der neueste Stand.
     var stored = storage.readRaw();
-    if (stored !== held.raw) {
+    if (choice !== 'theirs' && choice !== 'merge') {
+      // „Mein Stand gilt“: Was vom anderen Fenster noch gelesen wird, braucht es nicht mehr.
+      incoming = null;
+      held.raw = stored;
+      held.incoming = null;
+      return settleConflict(held, 'mine');
+    }
+
+    // Hat sich seit der Rückfrage wieder etwas getan, gilt der neueste Stand.
+    if (stored !== held.raw && !held.pending) {
       lastRaw = stored;
-      if (!refreshConflict(stored)) return null;
+      refreshConflict(stored);
+      if (hold !== held) return null;
     }
-
-    if (choice === 'theirs' && held.incoming) {
-      hold = null;
-      adopt(held.incoming, held.raw);
-      return { reason: 'conflict', choice: 'theirs' };
+    if (held.pending) {
+      held.choice = choice;
+      return { reason: 'conflict', choice: choice, waiting: true };
     }
-
-    var merged = choice === 'merge' && held.incoming;
-    if (merged) {
-      // Grundlage ist dieses Fenster; aus dem anderen kommt hinzu, was hier
-      // fehlt oder dort jünger ist (dieselben Regeln wie beim Einlesen).
-      state = BAO.backup.merge(state, held.incoming).state;
-      undoStack.length = 0;
-      redoStack.length = 0;
-    }
-    hold = null;
-    setStorage('ok', '', '');
-    lastRaw = held.raw;
-    dirty = true;
-    persist.cancel();
-    persistNow();
-    if (merged) notify({ reason: 'external', merged: true });
-    return { reason: 'conflict', choice: merged ? 'merge' : 'mine' };
+    return settleConflict(held, choice);
   }
 
   /* --- Schreiben -------------------------------------------------------------------- */
 
-  function persistNow() {
+  /**
+   * Bringt die Handschrift in die Datenbank, bevor das Dokument auf sie verweist.
+   * @returns {string} 'yes'   – das Dokument darf jetzt geschrieben werden;
+   *                   'no'    – erst, wenn die Datenbank bestätigt hat (es folgt dann von selbst);
+   *                   'stale' – das Fenster schließt, und auf die Bestätigung der letzten
+   *                             Striche lässt sich nicht warten: Das Dokument wird mit dem
+   *                             zuletzt bestätigten Stand der Handschrift geschrieben.
+   */
+  function secureInk(flushing) {
+    // Unterbrochen: Entweder klärt es die Rückfrage „zwei Fenster“ oder ein neuer Anlauf (onInkFailure).
+    if (vault.failure() && !needTakeover) return 'no';
+    if (needTakeover || !vault.generation()) {
+      needTakeover = false;
+      vault.takeover(state.whiteboards);
+    } else {
+      vault.sync(state.whiteboards);
+    }
+    if (vault.settled()) return 'yes';
+    if (!inkWait) {
+      inkWait = true;
+      vault.whenSettled(function () {
+        inkWait = false;
+        if (dirty && !hold && !vault.failure()) persistNow();
+      });
+    }
+    // Eine Generation, die erst entsteht, hat noch keinen Stand, auf den sich verweisen ließe.
+    return flushing && !vault.isBuilding() ? 'stale' : 'no';
+  }
+
+  function persistNow(flushing) {
     if (!state) return;
     if (hold) { emitStorage(); return; }
+    if (incoming) return;                  // Ein fremder Stand wird gerade gelesen – erst danach.
 
     // Steht im Speicher etwas anderes als das, was dieses Fenster zuletzt
     // gelesen oder geschrieben hat, war ein anderes Fenster am Werk.
@@ -2990,12 +4129,15 @@ body[data-projecting="true"] .toast-root { display: none; }
       var stored = storage.readRaw();
       if (stored !== lastRaw) {
         externalChange(stored);
-        if (hold || !dirty) return;
+        if (hold || incoming || !dirty) return;
       }
     }
 
+    var inkState = inkMode === 'idb' ? secureInk(flushing) : 'yes';
+    if (inkState === 'no') return;
+
     state.meta.updatedAt = util.nowISO();
-    var raw = JSON.stringify(state);
+    var raw = serialize(state);
     var result = storage.writeRaw(raw);
     // Speicher voll? Dann weicht zuerst die Sicherheitskopie eines früheren
     // Imports – der laufende Bestand ist wichtiger als sie.
@@ -3005,7 +4147,10 @@ body[data-projecting="true"] .toast-root { display: none; }
     }
     if (result.ok) {
       lastRaw = raw;
-      dirty = false;
+      // 'stale': Das Dokument nennt noch den vorletzten Stand der Handschrift.
+      // Lebt das Fenster weiter, folgt es, sobald die Datenbank bestätigt hat.
+      dirty = inkState === 'stale';
+      inkRetried = false;
       setStorage('ok', '', '');
       lastSavedAt = util.nowISO();
     } else if (!storage.isAvailable()) {
@@ -3018,13 +4163,134 @@ body[data-projecting="true"] .toast-root { display: none; }
       setStorage('error', 'failed', 'Die Daten konnten nicht gespeichert werden.');
     }
     emitStorage();
+    considerMigration();
   }
 
   /** Legt ab, was in diesem Fenster noch offen ist – und nur das. */
   function flush() {
     if (!dirty) return;
     persist.cancel();
+    persistNow(true);
+  }
+
+  /* --- Wenn die Datenbank nicht mitspielt ------------------------------------------------
+     'rev':  Ein anderes Fenster hat an derselben Handschrift weitergeschrieben.
+             Sein Dokument folgt gleich – dann greift die Rückfrage „zwei
+             Fenster“. Bleibt es aus (das Fenster wurde geschlossen, bevor es
+             ablegen konnte), übernimmt dieses Fenster mit einer neuen Generation.
+     sonst:  Die Datenbank nimmt nichts an (voll, gesperrt, defekt). Ein
+             zweiter Anlauf von vorn; scheitert auch er, stehen die Striche
+             wieder im Dokument – so, als gäbe es die Datenbank nicht. */
+
+  function onInkFailure(failure) {
+    if (inkMode !== 'idb') return;         // Umzug in die Datenbank: siehe considerMigration
+    window.clearTimeout(stallTimer);
+    if (failure.reason === 'rev') {
+      var waits = timing.stall.slice();
+      var look = function () {
+        if (!vault.failure() || hold || incoming) return;   // geklärt, oder die Rückfrage läuft
+        checkExternal();
+        if (!vault.failure() || hold || incoming) return;
+        if (waits.length) { stallTimer = window.setTimeout(look, waits.shift()); return; }
+        needTakeover = true;
+        dirty = true;
+        persist.cancel();
+        persistNow();
+      };
+      stallTimer = window.setTimeout(look, waits.shift());
+      return;
+    }
+    if (!inkRetried) {
+      inkRetried = true;
+      needTakeover = true;
+      dirty = true;
+      persist();
+      return;
+    }
+    console.warn('Die Datenbank des Browsers nimmt die Handschrift nicht an (' + failure.reason
+      + '). Die Striche liegen ab jetzt wieder im lokalen Speicher.');
+    inkMode = 'inline';
+    migrationOff = true;
+    needTakeover = false;
+    vault.detach();
+    dirty = true;
+    persist.cancel();
     persistNow();
+  }
+
+  vault.onFailure(onInkFailure);
+
+  /* --- Umzug in die Datenbank ---------------------------------------------------------------
+     Ein Bestand, dessen Striche noch im Dokument stehen (aus einer älteren
+     Programmversion oder aus einem Browser ohne Datenbank), zieht im
+     Hintergrund um: erst alle Striche in eine neue Generation, und nur wenn
+     das gelungen ist, wird das Dokument ohne Striche abgelegt. Bricht der
+     Umzug ab, bleibt alles, wie es war. */
+
+  function considerMigration() {
+    if (inkMode !== 'inline' || migrating || migrationOff || hold || incoming || !state) return;
+    if (!storage.isAvailable()) return;
+    migrating = true;
+    BAO.inkStore.open().then(function (ok) {
+      if (!ok) { migrating = false; migrationOff = true; return; }
+      if (inkMode !== 'inline' || hold || incoming) { migrating = false; return; }
+      var built = vault.takeover(state.whiteboards);
+      vault.whenSettled(function () {
+        migrating = false;
+        if (vault.generation() !== built || inkMode !== 'inline') return;
+        if (vault.failure()) { vault.detach(); migrationOff = true; return; }
+        // Hat inzwischen ein anderes Fenster abgelegt? Dann gilt dessen Stand (oder die Rückfrage).
+        if (!hold && !incoming) checkExternal();
+        if (vault.generation() !== built || inkMode !== 'inline') return;
+        if (hold || incoming) { vault.detach(); return; }
+        inkMode = 'idb';
+        dirty = true;
+        persist.cancel();
+        persistNow();
+        BAO.inkStore.keep();
+      });
+    }, function () {
+      migrating = false;
+      migrationOff = true;
+    });
+  }
+
+  /* --- Aufräumen -----------------------------------------------------------------------------
+     Generationen, auf die nichts mehr verweist – weder der Bestand noch die
+     Sicherheitskopie noch ein beiseitegelegter Stand –, werden entfernt.
+     Was gerade erst beschrieben wurde, bleibt: Es könnte die Generation
+     sein, die ein anderes Fenster in diesem Augenblick aufbaut. */
+
+  function generationsIn(text, into) {
+    if (typeof text !== 'string' || !text) return;
+    INK_PATTERN.lastIndex = 0;
+    var match;
+    while ((match = INK_PATTERN.exec(text))) into[match[1]] = true;
+  }
+
+  function referencedGenerations() {
+    var used = Object.create(null);
+    if (vault.generation()) used[vault.generation()] = true;
+    generationsIn(storage.readRaw(), used);
+    generationsIn(storage.readSafetyRaw(), used);
+    storage.listAside().forEach(function (copy) { generationsIn(storage.readAside(copy.key), used); });
+    if (hold && hold.raw) generationsIn(hold.raw, used);
+    return used;
+  }
+
+  function cleanUp() {
+    if (!BAO.inkStore.isOpen()) return Promise.resolve(0);
+    return BAO.inkStore.list().then(function (found) {
+      var used = referencedGenerations();
+      var now = Date.now();
+      var gone = found.filter(function (entry) {
+        if (used[entry.gen]) return false;
+        var written = Date.parse(entry.writtenAt || entry.createdAt || '');
+        return !isFinite(written) || now - written >= timing.cleanupAge;
+      });
+      return Promise.all(gone.map(function (entry) { return BAO.inkStore.remove(entry.gen); }))
+        .then(function () { return gone.length; });
+    });
   }
 
   /* --- Ein zweites Fenster ------------------------------------------------------------
@@ -3045,18 +4311,36 @@ body[data-projecting="true"] .toast-root { display: none; }
 
   /**
    * Die Rückfrage „zwei Fenster“ ist offen und das andere Fenster hat weiter
-   * gespeichert: Zur Wahl steht ab jetzt sein neuester Stand.
-   * @returns {boolean} false, wenn sich dieser Stand nicht mehr übernehmen lässt
+   * gespeichert: Zur Wahl steht ab jetzt sein neuester Stand. Muss dessen
+   * Handschrift erst gelesen werden, ist die Rückfrage solange „pending“.
    */
   function refreshConflict(stored) {
-    var again = stored === null ? null : interpret(stored);
-    if (again && again.problem) {
-      beginHold({ reason: 'foreign', raw: stored, problem: again.problem, version: again.version }, true);
-      return false;
+    var held = hold;
+    if (stored === null) {
+      held.raw = null;
+      held.incoming = null;
+      held.link = null;
+      held.pending = false;
+      return;
     }
-    hold.raw = stored;
-    hold.incoming = again ? again.state : null;
-    return true;
+    held.pending = true;
+    receive(stored, function (again) {
+      if (hold !== held) return;               // inzwischen entschieden
+      held.pending = false;
+      if (again.problem) {
+        beginHold({ reason: 'foreign', raw: stored, problem: again.problem, version: again.version }, true);
+        return;
+      }
+      held.raw = stored;
+      held.incoming = again.state;
+      held.link = again.link;
+      if (held.choice) {
+        // Die Entscheidung fiel, während noch gelesen wurde.
+        var choice = held.choice;
+        held.choice = '';
+        settleConflict(held, choice);
+      }
+    });
   }
 
   function externalChange(stored) {
@@ -3076,37 +4360,58 @@ body[data-projecting="true"] .toast-root { display: none; }
     if (stored === null) {
       // Der Bestand wurde entfernt (Browserdaten geleert). Zu übernehmen gibt
       // es nichts – dieses Fenster legt seinen Stand bei nächster Gelegenheit
-      // wieder ab.
+      // wieder ab, die Handschrift von Grund auf.
       dirty = true;
+      incoming = null;
+      if (inkMode === 'idb') needTakeover = true;
       return;
     }
-    var incoming = interpret(stored);
-    if (incoming.problem) {
-      beginHold({ reason: 'foreign', raw: stored, problem: incoming.problem, version: incoming.version }, true);
-      return;
-    }
-    if (dirty) {
-      beginHold({ reason: 'conflict', raw: stored, incoming: incoming.state }, true);
-      return;
-    }
-    adopt(incoming.state, stored);
+    receive(stored, function (found) {
+      if (found.problem) {
+        beginHold({ reason: 'foreign', raw: stored, problem: found.problem, version: found.version }, true);
+        return;
+      }
+      if (dirty) {
+        beginHold({ reason: 'conflict', raw: stored, incoming: found.state, link: found.link }, true);
+        return;
+      }
+      adopt(found.state, stored, found.link);
+    });
   }
 
   function hasId(list, id) {
     return (list || []).some(function (item) { return item.id === id; });
   }
 
+  /** Dieses Fenster schreibt ab jetzt dort weiter, wo der übernommene Stand seine Handschrift hat. */
+  function followInk(link) {
+    needTakeover = false;
+    window.clearTimeout(stallTimer);
+    if (link && link.usable) {
+      inkMode = 'idb';
+      vault.attach(link.gen, link.rev, link.layouts);
+      return;
+    }
+    // Der andere Stand trägt seine Striche im Dokument (ein Browser ohne
+    // Datenbank). Dann gilt das auch hier – zwei Fenster ziehen nicht
+    // gegeneinander um.
+    if (inkMode === 'idb' || vault.generation()) vault.detach();
+    inkMode = 'inline';
+    migrationOff = true;
+  }
+
   /** Übernimmt den Stand, den ein anderes Fenster abgelegt hat. */
-  function adopt(next, raw) {
+  function adopt(next, raw, link) {
     // Fach und Lerngruppe sind Sache des Fensters: Wer hier an der 9b
     // arbeitet, bleibt dort, auch wenn nebenan die 10a gewählt wird.
     var own = (state && state.ui) || {};
     if (own.subjectId && hasId(next.subjects, own.subjectId)) next.ui.subjectId = own.subjectId;
     if (own.groupId && hasId(next.groups, own.groupId)) next.ui.groupId = own.groupId;
 
-    state = next;
+    state = sealInk(next);
     lastRaw = raw;
     dirty = false;
+    followInk(link);
     // Die Momentaufnahmen stammen aus dem alten Stand. Ein „Rückgängig“
     // würde mit ihnen überschreiben, was im anderen Fenster entstanden ist.
     undoStack.length = 0;
@@ -3144,12 +4449,34 @@ body[data-projecting="true"] .toast-root { display: none; }
     return fresh;
   }
 
+  /**
+   * Liest den abgelegten Bestand. Stehen seine Striche in der Datenbank des
+   * Browsers, ist der Bestand erst einen Augenblick später vollständig:
+   * Bis dahin liefert getState() null, und whenReady() meldet, wenn es so weit ist.
+   * @returns {object|null} der Bestand – oder null, solange die Handschrift gelesen wird
+   */
   function init(options) {
     options = options || {};
     var raw = storage.readRaw();
-    var found = raw ? interpret(raw) : null;
-    var startedFresh = false;
+    var parsed = raw ? parseStored(raw) : null;
     lastRaw = raw;
+
+    if (parsed && !parsed.problem && parsed.ref) {
+      var settings = parsed.data.settings;
+      earlySettings = settings && typeof settings === 'object' ? { theme: settings.theme, railCollapsed: settings.railCollapsed } : null;
+      vault.load(parsed.ref).then(function (loaded) {
+        finishInit(options, raw, finishInterpret(parsed, loaded));
+        // Was in der Zwischenzeit ein anderes Fenster abgelegt hat, kommt jetzt dran.
+        checkExternal();
+      });
+      return null;
+    }
+    finishInit(options, raw, parsed ? finishInterpret(parsed, null) : null);
+    return state;
+  }
+
+  function finishInit(options, raw, found) {
+    var startedFresh = false;
 
     if (!found) {
       state = freshState(options);
@@ -3168,28 +4495,54 @@ body[data-projecting="true"] .toast-root { display: none; }
         hold = { reason: 'newer', raw: raw, version: found.version };
       } else if (found.problem === 'repaired') {
         console.warn('Daten repariert:', found.warnings);
-        hold = { reason: 'repaired', raw: raw, warnings: found.warnings };
+        hold = { reason: 'repaired', raw: raw, warnings: found.warnings, ink: found.ink || null };
       }
     }
 
     // Ein neuerer Bestand bleibt, wie er ist – auch sein Versionsvermerk.
     if (!hold || hold.reason !== 'newer') state.meta.appVersion = schema.APP_VERSION;
     trackBackupFields(state, startedFresh);
+    sealInk(state);
+
+    // Wo liegt die Handschrift dieses Bestands?
+    var link = found && found.link;
+    if (link && link.usable) {
+      inkMode = 'idb';
+      vault.attach(link.gen, link.rev, link.layouts);
+    } else if (link && link.reachable) {
+      // Die Datenbank ist da, diese Generation aber nicht (vollständig):
+      // Nach der Entscheidung beginnt eine neue.
+      inkMode = 'idb';
+      needTakeover = true;
+    } else if (link) {
+      // Die Datenbank ist nicht erreichbar: In dieser Sitzung geht es ohne sie.
+      migrationOff = true;
+    }
 
     if (hold) {
-      setStorage('hold', hold.reason, HOLD_MESSAGES[hold.reason]);
+      setStorage('hold', hold.reason, holdMessage(hold));
     } else if (!storage.isAvailable()) {
       setStorage('session', 'session', SESSION_MESSAGE);
-    } else if (raw !== null && JSON.stringify(state) === raw) {
+    } else if (raw !== null && serialize(state) === raw) {
       // Nichts hat sich geändert: kein Grund zu schreiben. Ein zweites
       // Fenster, das nur geöffnet wird, lässt das erste damit in Ruhe.
       lastSavedAt = state.meta.updatedAt || '';
+      considerMigration();
     } else {
       dirty = true;
       persistNow();
     }
 
-    window.addEventListener('beforeunload', flush);
+    window.addEventListener('beforeunload', function (event) {
+      flush();
+      // Nach dem Einlesen oder Wiederherstellen entsteht die Handschrift in
+      // der Datenbank neu. Schließt das Fenster vorher, gälte beim nächsten
+      // Start der Stand davor – der Browser fragt deshalb nach.
+      if (dirty && !hold && inkMode === 'idb' && vault.isBuilding()) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'hidden') flush(); else checkExternal();
@@ -3204,9 +4557,29 @@ body[data-projecting="true"] .toast-root { display: none; }
     window.addEventListener('focus', checkExternal);
     window.addEventListener('pageshow', checkExternal);
 
+    if (BAO.inkStore.isOpen()) {
+      window.setTimeout(function () { cleanUp(); }, timing.cleanup);
+    }
+
     notify({ reason: 'init', startedFresh: startedFresh });
-    return state;
+    var waiting = readyWaiters;
+    readyWaiters = [];
+    waiting.forEach(function (fn) { fn(state); });
   }
+
+  /** Ruft fn, sobald der Bestand vollständig gelesen ist – sofort, wenn er es schon ist. */
+  function whenReady(fn) {
+    if (state) { fn(state); return; }
+    readyWaiters.push(fn);
+  }
+
+  /**
+   * Solange der Bestand noch geladen wird: was davon sofort zu sehen sein
+   * muss (Helligkeit, Breite der Leiste) – ungeprüft, so wie es im Dokument
+   * steht. Sonst null.
+   * @returns {null|{theme: *, railCollapsed: *}}
+   */
+  function loadingSettings() { return state ? null : earlySettings; }
 
   function getState() { return state; }
 
@@ -3227,10 +4600,11 @@ body[data-projecting="true"] .toast-root { display: none; }
   function commit(label, mutator, options) {
     options = options || {};
     var undoable = options.undoable !== false;
-    var before = undoable ? JSON.stringify(state) : null;
-    var draft = util.clone(state);
+    var before = snapshotOf(state);
+    var draft = fromSnapshot(before);
     var result = mutator(draft);
     if (result === false) return null;           // Mutator hat abgebrochen
+    sealInk(draft);
     draft.meta.updatedAt = util.nowISO();
     // Inhaltliche Änderungen merken: Daran hängt der Hinweis, dass eine neue
     // Sicherungsdatei fällig ist (siehe BAO.backup.status).
@@ -3247,22 +4621,42 @@ body[data-projecting="true"] .toast-root { display: none; }
     }
 
     dirty = true;
+    // Neue Striche gehen sofort an die Datenbank, nicht erst mit dem
+    // Dokument: So ist beim Schließen des Fensters fast nie etwas unterwegs.
+    if (inkMode === 'idb' && !hold && !incoming && !needTakeover && !vault.failure()) vault.sync(state.whiteboards);
     persist();
     notify({ reason: 'commit', label: label, undoable: undoable, payload: options.payload });
     return result === undefined ? true : result;
   }
 
+  /**
+   * Die Sicherheitskopie des bisherigen Bestands: mit Verweis auf seine
+   * Handschrift, wenn diese vollständig und bestätigt in der Datenbank
+   * liegt – sonst mit den Strichen im Dokument.
+   */
+  function safetyForm(source) {
+    if (inkMode !== 'idb' || needTakeover || !vault.generation() || vault.failure()) return source;
+    // Nur, wenn wirklich alles bestätigt ist – sonst lieber die ganze Kopie.
+    if (!vault.settled() || !vault.inSync(source.whiteboards)) return source;
+    var light = withoutInk(source);
+    light[INK_KEY] = vault.ref(source.whiteboards);
+    return light;
+  }
+
   /** Ersetzt den gesamten Bestand (Import, Wiederherstellung). */
   function replaceState(nextState, label) {
-    var before = JSON.stringify(state);
+    var before = snapshotOf(state);
     var held = hold;
     var safety = null;
     replacing = true;
     try {
       // Ein angehaltener Stand wandert unverändert beiseite (supersede);
       // sonst sichert eine Sicherheitskopie, was bisher galt.
-      if (!held) safety = storage.saveSafetyCopy(JSON.parse(before));
-      state = nextState;
+      if (!held) safety = storage.saveSafetyCopy(safetyForm(state));
+      // Ein Verweis auf Handschrift in der Datenbank gehört zum abgelegten
+      // Dokument, nie zum Bestand selbst.
+      if (INK_KEY in nextState) delete nextState[INK_KEY];
+      state = sealInk(nextState);
       // Ein eingelesener oder neu angelegter Bestand bringt seinen eigenen
       // Sicherungsstand mit; fehlt er, gilt: nichts Ungesichertes.
       trackBackupFields(state, true);
@@ -3270,6 +4664,9 @@ body[data-projecting="true"] .toast-root { display: none; }
       if (undoStack.length > MAX_HISTORY) undoStack.shift();
       redoStack.length = 0;
       dirty = true;
+      // Die bisherige Handschrift gehört jetzt der Sicherheitskopie: Der neue
+      // Bestand bekommt seine eigene Generation.
+      if (inkMode === 'idb') needTakeover = true;
       if (held) {
         supersede();
       } else {
@@ -3283,7 +4680,7 @@ body[data-projecting="true"] .toast-root { display: none; }
     // Speicher liegt – sie kann am Platz gescheitert oder beim Ablegen des
     // neuen Bestands wieder gewichen sein. Dann springt eine Datei ein.
     if (!held && storage.isAvailable() && !(safety && safety.ok && storage.hasSafetyCopy())) {
-      incident('safety-missing', { snapshot: before, label: label || '' });
+      incident('safety-missing', { snapshot: snapshotText(before), label: label || '' });
     }
     notify({ reason: 'replace', label: label });
   }
@@ -3307,8 +4704,8 @@ body[data-projecting="true"] .toast-root { display: none; }
     if (!undoStack.length) return null;
     var entry = undoStack.pop();
     var previousMeta = state.meta;
-    redoStack.push({ label: entry.label, snapshot: JSON.stringify(state), at: util.nowISO() });
-    state = JSON.parse(entry.snapshot);
+    redoStack.push({ label: entry.label, snapshot: snapshotOf(state), at: util.nowISO() });
+    state = fromSnapshot(entry.snapshot);
     keepBackupTrack(previousMeta);
     dirty = true;
     persist.cancel();
@@ -3321,8 +4718,8 @@ body[data-projecting="true"] .toast-root { display: none; }
     if (!redoStack.length) return null;
     var entry = redoStack.pop();
     var previousMeta = state.meta;
-    undoStack.push({ label: entry.label, snapshot: JSON.stringify(state), at: util.nowISO() });
-    state = JSON.parse(entry.snapshot);
+    undoStack.push({ label: entry.label, snapshot: snapshotOf(state), at: util.nowISO() });
+    state = fromSnapshot(entry.snapshot);
     keepBackupTrack(previousMeta);
     dirty = true;
     persist.cancel();
@@ -3340,12 +4737,67 @@ body[data-projecting="true"] .toast-root { display: none; }
       bytes: storage.approximateSize(),
       usage: storage.usage(),
       available: storage.isAvailable(),
-      unsaved: dirty
+      unsaved: dirty,
+      // Wo die Handschrift liegt: 'idb' in der Datenbank des Browsers, 'inline' im lokalen Speicher
+      ink: { place: inkMode, strokes: countStrokes(state), moving: migrating }
     };
+  }
+
+  /* --- Vollständige Fassungen abgelegter Stände -----------------------------------------
+     Ein beiseitegelegter oder angehaltener Stand und die Sicherheitskopie
+     liegen so im lokalen Speicher, wie sie abgelegt wurden – mit Datenbank
+     also ohne Striche. Als Datei oder zum Wiederherstellen braucht es sie
+     vollständig. */
+
+  function fillInk(data, loaded) {
+    (Array.isArray(data.whiteboards) ? data.whiteboards : []).forEach(function (wb) {
+      if (!wb || typeof wb !== 'object') return;
+      var layout = loaded.layouts[wb.id];
+      wb.strokes = layout ? layout.strokes : [];
+    });
+  }
+
+  /**
+   * Der abgelegte Text mitsamt den Strichen, auf die er verweist.
+   * Unlesbares und Texte ohne Verweis kommen unverändert zurück.
+   * @returns {Promise<{text: string, ink: string}>} ink: '' (kein Verweis), 'ok',
+   *   'behind' (die letzten Striche fehlen), 'missing' oder 'unavailable' (ohne Handschrift)
+   */
+  function completeRaw(raw) {
+    // Ohne Verweis bleibt der Text, wie er ist – und wird gar nicht erst zerlegt (er kann sehr lang sein).
+    if (typeof raw !== 'string' || raw.indexOf('"' + INK_KEY + '":{') < 0) return Promise.resolve({ text: raw, ink: '' });
+    var parsed = parseStored(raw);
+    if (parsed.problem || !parsed.ref) return Promise.resolve({ text: raw, ink: '' });
+    return vault.load(parsed.ref, 0).then(function (loaded) {
+      fillInk(parsed.data, loaded);
+      return { text: JSON.stringify(parsed.data), ink: loaded.status };
+    });
+  }
+
+  /**
+   * Die Sicherheitskopie mit ihrer Handschrift.
+   * @returns {Promise<null|{savedAt: string, state: object, ink: string}>}
+   *   ink: '' (Striche standen im Dokument), 'ok', 'behind', 'missing' oder 'unavailable'
+   */
+  function safetyCopy() {
+    var copy = storage.loadSafetyCopy();
+    if (!copy || !copy.state || typeof copy.state !== 'object') return Promise.resolve(copy);
+    copy.ink = '';
+    if (!(INK_KEY in copy.state)) return Promise.resolve(copy);
+    var ref = copy.state[INK_KEY];
+    delete copy.state[INK_KEY];
+    if (!vault.isRef(ref)) { copy.ink = 'missing'; return Promise.resolve(copy); }
+    return vault.load(ref, 0).then(function (loaded) {
+      fillInk(copy.state, loaded);
+      copy.ink = loaded.status;
+      return copy;
+    });
   }
 
   BAO.store = {
     init: init,
+    whenReady: whenReady,
+    loadingSettings: loadingSettings,
     getState: getState,
     subscribe: subscribe,
     commit: commit,
@@ -3360,7 +4812,11 @@ body[data-projecting="true"] .toast-root { display: none; }
     hold: holdInfo,
     heldRaw: heldRaw,
     resolveHold: resolveHold,
-    checkExternal: checkExternal
+    checkExternal: checkExternal,
+    completeRaw: completeRaw,
+    safetyCopy: safetyCopy,
+    cleanUp: cleanUp,
+    timing: timing
   };
 })(window.BAO = window.BAO || {});
 
@@ -4819,35 +6275,149 @@ body[data-projecting="true"] .toast-root { display: none; }
   }
 
   /**
+   * Der Umschlag einer Sicherungsdatei, ohne den Bestand zu kopieren: data
+   * teilt sich alles mit dem Zustand – nur zum Schreiben, nie zum Ändern.
+   * Die Datei trägt ihren Zeitpunkt in sich: Wer sie später wiederherstellt,
+   * sieht einen Bestand, der genau so gesichert ist.
+   */
+  function exportFrame(state) {
+    var at = util.nowISO();
+    return {
+      kind: schema.EXPORT_KIND,
+      appVersion: schema.APP_VERSION,
+      schemaVersion: state.schemaVersion,
+      exportedAt: at,
+      counts: counts(state),
+      data: Object.assign({}, state, {
+        meta: Object.assign({}, state.meta, { lastBackupAt: at, unsavedSince: '' })
+      })
+    };
+  }
+
+  function numbersOnly(list) {
+    for (var i = 0; i < list.length; i++) if (typeof list[i] !== 'number') return false;
+    return true;
+  }
+
+  /** Ein Wert als Text, eingerückt ab indent – siehe serialize(). */
+  function writeValue(node, indent) {
+    if (node === null || typeof node !== 'object') return JSON.stringify(node);
+    var inner = indent + '  ';
+    if (Array.isArray(node)) {
+      if (!node.length) return '[]';
+      if (numbersOnly(node)) return JSON.stringify(node);
+      return '[\n' + node.map(function (item) {
+        var text = writeValue(item, inner);
+        return inner + (text === undefined ? 'null' : text);
+      }).join(',\n') + '\n' + indent + ']';
+    }
+    var parts = [];
+    Object.keys(node).forEach(function (key) {
+      var text = writeValue(node[key], inner);
+      if (text !== undefined) parts.push(inner + JSON.stringify(key) + ': ' + text);
+    });
+    return parts.length ? '{\n' + parts.join(',\n') + '\n' + indent + '}' : '{}';
+  }
+
+  /**
    * Schreibt eine Sicherung als Text: gegliedert und lesbar wie
    * JSON.stringify(wert, null, 2), nur stehen reine Zahlenreihen in einer
    * Zeile. Die Punkte der Handschrift sind solche Reihen – jede Zahl in
    * eigener, eingerückter Zeile machte die Datei dreieinhalbmal so groß.
    */
-  function serialize(value) {
-    function numbersOnly(list) {
-      for (var i = 0; i < list.length; i++) if (typeof list[i] !== 'number') return false;
-      return true;
+  function serialize(value) { return writeValue(value, ''); }
+
+  /**
+   * Derselbe Text wie serialize(payload), aber in Stücken und mit Pausen:
+   * Bei viel Handschrift dauert das Schreiben am Stück so lange, dass ein
+   * Strich ins Stocken käme. Hier entsteht erst alles außer den Strichen
+   * (das ist wenig), dann folgen die Striche Whiteboard für Whiteboard –
+   * je Durchgang nur so viele, wie in wenige Millisekunden passen.
+   *
+   * Der Bestand darf sich währenddessen ändern: Strichlisten und Striche
+   * sind unveränderlich (siehe core/store.js), und alles andere ist beim
+   * ersten Schritt schon geschrieben.
+   *
+   * @param {object} payload – wie von exportFrame() oder buildExport()
+   * @param {function(string): (Promise|undefined)} sink – bekommt die Stücke der Reihe nach
+   * @param {{budget?: number, chunk?: number}} [options] – budget: Millisekunden Arbeit je
+   *   Durchgang; chunk: Zeichen, ab denen ein Stück weitergereicht wird
+   * @returns {Promise<number>} Zahl der geschriebenen Zeichen
+   */
+  function serializeInto(payload, sink, options) {
+    options = options || {};
+    var chunkSize = options.chunk || 262144;
+    var now = (window.performance && window.performance.now) ? function () { return window.performance.now(); } : Date.now;
+    function budget() {
+      if (options.budget) return options.budget;
+      // Ein verdecktes Fenster stört niemanden – und seine Zeitgeber laufen ohnehin langsam.
+      return (window.document && window.document.visibilityState === 'hidden') ? 250 : 6;
     }
-    function write(node, indent) {
-      if (node === null || typeof node !== 'object') return JSON.stringify(node);
+
+    var data = payload.data || {};
+    var boards = Array.isArray(data.whiteboards) ? data.whiteboards : [];
+    var token = '@@' + util.uid('ink') + ':';
+    var frame = serialize(Object.assign({}, payload, {
+      data: Object.assign({}, data, {
+        whiteboards: boards.map(function (wb, i) {
+          return wb && Array.isArray(wb.strokes) && wb.strokes.length ? Object.assign({}, wb, { strokes: token + i + '@@' }) : wb;
+        })
+      })
+    }));
+    var pieces = frame.split(new RegExp('"' + token + '(\\d+)@@"'));   // Text, Nummer, Text, Nummer, … Text
+
+    var pending = '';
+    var written = 0;
+    function emit(text) {
+      pending += text;
+      if (pending.length < chunkSize) return null;
+      return flushPending();
+    }
+    function flushPending() {
+      if (!pending) return null;
+      var out = pending;
+      pending = '';
+      written += out.length;
+      return sink(out);
+    }
+    function pause() { return new Promise(function (resolve) { window.setTimeout(resolve, 0); }); }
+
+    /** Die Striche eines Whiteboards – derselbe Text, den writeValue(strokes, indent) ergäbe. */
+    function strokesOf(strokes, indent) {
       var inner = indent + '  ';
-      if (Array.isArray(node)) {
-        if (!node.length) return '[]';
-        if (numbersOnly(node)) return JSON.stringify(node);
-        return '[\n' + node.map(function (item) {
-          var text = write(item, inner);
-          return inner + (text === undefined ? 'null' : text);
-        }).join(',\n') + '\n' + indent + ']';
+      var i = 0;
+      function slice() {
+        var started = now();
+        var limit = budget();
+        var text = i ? '' : '[\n';
+        while (i < strokes.length) {
+          var one = writeValue(strokes[i], inner);
+          text += (i ? ',\n' : '') + inner + (one === undefined ? 'null' : one);
+          i += 1;
+          if (now() - started >= limit) break;
+        }
+        if (i >= strokes.length) text += '\n' + indent + ']';
+        return Promise.resolve(emit(text)).then(function () {
+          if (i >= strokes.length) return null;
+          return pause().then(slice);
+        });
       }
-      var parts = [];
-      Object.keys(node).forEach(function (key) {
-        var text = write(node[key], inner);
-        if (text !== undefined) parts.push(inner + JSON.stringify(key) + ': ' + text);
-      });
-      return parts.length ? '{\n' + parts.join(',\n') + '\n' + indent + '}' : '{}';
+      return slice();
     }
-    return write(value, '');
+
+    var step = 0;
+    function next() {
+      if (step >= pieces.length) return Promise.resolve(flushPending()).then(function () { return written; });
+      var piece = pieces[step];
+      var index = step;
+      step += 1;
+      if (index % 2 === 0) return Promise.resolve(emit(piece)).then(next);
+      // Einrückung der Zeile, in der die Striche beginnen
+      var before = pieces[index - 1];
+      var indent = /^ */.exec(before.slice(before.lastIndexOf('\n') + 1))[0];
+      return strokesOf(boards[Number(piece)].strokes, indent).then(pause).then(next);
+    }
+    return next();
   }
 
   function suggestFilename(state) {
@@ -4858,12 +6428,7 @@ body[data-projecting="true"] .toast-root { display: none; }
   }
 
   function exportToFile(state) {
-    var payload = buildExport(state);
-    // Die Datei trägt ihren Zeitpunkt in sich: Wer sie später
-    // wiederherstellt, sieht einen Bestand, der genau so gesichert ist.
-    payload.data.meta = Object.assign({}, payload.data.meta, {
-      lastBackupAt: payload.exportedAt, unsavedSince: ''
-    });
+    var payload = exportFrame(state);
     util.downloadText(suggestFilename(state), serialize(payload), 'application/json');
     if (BAO.store && BAO.store.getState() === state) markBackedUp(payload.exportedAt);
     return payload;
@@ -4954,9 +6519,19 @@ body[data-projecting="true"] .toast-root { display: none; }
       };
     }
 
+    // Ein „unverändert“ gesicherter Stand kann statt der Striche nur den
+    // Verweis auf die Datenbank eines Browsers tragen (die Datenbank war
+    // nicht lesbar, oder eine ältere Programmdatei hat die Datei geschrieben).
+    // Der Verweis gilt in einer Datei nichts – und darf nicht in den Bestand geraten.
+    var inkLeftBehind = false;
     var migrated;
     try {
-      migrated = BAO.migrations.migrate(util.clone(payload));
+      var incomingData = util.clone(payload);
+      if (incomingData && typeof incomingData === 'object' && 'inkStore' in incomingData) {
+        inkLeftBehind = true;
+        delete incomingData.inkStore;
+      }
+      migrated = BAO.migrations.migrate(incomingData);
     } catch (err) {
       return { ok: false, errors: [err.message], warnings: [], incoming: null, meta: meta };
     }
@@ -4972,7 +6547,46 @@ body[data-projecting="true"] .toast-root { display: none; }
     meta.migrations = migrated.applied;
     meta.counts = counts(checked.state);
     meta.currentCounts = counts(currentState);
-    return { ok: true, errors: [], warnings: checked.warnings, incoming: checked.state, meta: meta };
+    var warnings = checked.warnings;
+    if (inkLeftBehind) {
+      warnings = ['Die Datei enthält keine Handschrift: Die Striche lagen in der Datenbank des Browsers und '
+        + 'sind nicht mit in die Datei gelangt.'].concat(warnings);
+    }
+    return { ok: true, errors: [], warnings: warnings, incoming: checked.state, meta: meta };
+  }
+
+  /* --- Handschrift zurückholen ------------------------------------------------
+     Die Striche liegen in der Datenbank des Browsers. Geht sie verloren (der
+     Browser räumt bei knappem Platz auf, Browserdaten werden geleert), steht
+     der Bestand noch da – nur die Whiteboards sind leer. Eine Sicherungsdatei
+     enthält die Striche. Hier wird nur die Handschrift übernommen: Alles
+     andere im Bestand ist mindestens so aktuell wie die Datei. */
+
+  /**
+   * Welche Striche bringt die Datei für Whiteboards, denen sie fehlen?
+   * @param {object} current – der Bestand
+   * @param {object} incoming – der geprüfte Inhalt der Datei (analyse().incoming)
+   * @param {Object<string, number>} [lost] – fehlende Striche je Whiteboard; ohne Angabe
+   *   gelten alle Whiteboards ohne Striche als betroffen
+   * @returns {{boards: number, strokes: number, missing: number, ink: Object<string, object[]>}}
+   *   boards/strokes: was die Datei beisteuert; missing: betroffene Whiteboards, für die sie nichts hat
+   */
+  function inkFrom(current, incoming, lost) {
+    var known = lost && Object.keys(lost).length ? lost : null;
+    var source = Object.create(null);
+    ((incoming && incoming.whiteboards) || []).forEach(function (wb) { source[wb.id] = wb; });
+    var out = { boards: 0, strokes: 0, missing: 0, ink: Object.create(null) };
+    ((current && current.whiteboards) || []).forEach(function (wb) {
+      var affected = known ? known[wb.id] > 0 : !(wb.strokes && wb.strokes.length);
+      if (!affected) return;
+      var from = source[wb.id];
+      // Mehr Striche, als hier noch stehen – sonst brächte die Datei nichts zurück.
+      if (!from || !from.strokes || from.strokes.length <= (wb.strokes ? wb.strokes.length : 0)) { out.missing += 1; return; }
+      out.ink[wb.id] = from.strokes;
+      out.boards += 1;
+      out.strokes += from.strokes.length;
+    });
+    return out;
   }
 
   /* --- Zusammenführen ------------------------------------------------------ */
@@ -5041,6 +6655,9 @@ body[data-projecting="true"] .toast-root { display: none; }
 
   BAO.backup = {
     buildExport: buildExport,
+    exportFrame: exportFrame,
+    inkFrom: inkFrom,
+    serializeInto: serializeInto,
     serialize: serialize,
     exportToFile: exportToFile,
     markBackedUp: markBackedUp,
@@ -5282,15 +6899,17 @@ body[data-projecting="true"] .toast-root { display: none; }
     }).catch(function (err) { console.warn('Ältere Sicherungsdateien ließen sich nicht aufräumen:', err); });
   }
 
-  function writeFile(name, text) {
+  function writeFile(name, payload) {
     // createWritable schreibt in eine Zwischendatei und tauscht sie erst beim
     // Schließen aus: Bricht der Vorgang ab, bleibt die bisherige Datei heil.
     return handle.getFileHandle(name, { create: true }).then(function (file) {
       return file.createWritable();
     }).then(function (writable) {
-      return writable.write(text).then(function () { return writable.close(); }, function (err) {
-        return Promise.resolve(writable.abort && writable.abort()).then(function () { throw err; }, function () { throw err; });
-      });
+      // In Stücken: Bei viel Handschrift hielte das Schreiben am Stück die App spürbar an.
+      return BAO.backup.serializeInto(payload, function (chunk) { return writable.write(chunk); })
+        .then(function () { return writable.close(); }, function (err) {
+          return Promise.resolve(writable.abort && writable.abort()).then(function () { throw err; }, function () { throw err; });
+        });
     });
   }
 
@@ -5309,13 +6928,11 @@ body[data-projecting="true"] .toast-root { display: none; }
     window.clearTimeout(timer);
     timer = null;
     var snapshot = BAO.store.getState();
-    var payload = BAO.backup.buildExport(snapshot);
-    payload.data.meta = Object.assign({}, payload.data.meta, { lastBackupAt: payload.exportedAt, unsavedSince: '' });
+    var payload = BAO.backup.exportFrame(snapshot);
     var name = FILE_PREFIX + dayStamp(new Date()) + '.json';
-    var text = BAO.backup.serialize(payload);
 
     set({ writing: true });
-    running = writeFile(name, text).then(function () {
+    running = writeFile(name, payload).then(function () {
       firstDirtyAt = 0;
       set({ writing: false, lastWriteAt: payload.exportedAt, lastFile: name, error: '' });
       // Wurde während des Schreibens weitergearbeitet, steht das noch nicht in
@@ -7854,12 +9471,29 @@ body[data-projecting="true"] .toast-root { display: none; }
    * eine gewöhnliche .json-Datei und lässt sich unter „Daten“ wieder
    * einlesen; ein unlesbarer bekommt die Endung .txt, damit ihn niemand für
    * eine Sicherungsdatei hält.
+   *
+   * Liegt die Handschrift dieses Stands in der Datenbank des Browsers, kommt
+   * sie mit in die Datei (BAO.store.completeRaw) – die Datei entsteht dann
+   * einen Augenblick später, ihr Name steht sofort fest.
    */
   function saveRawAsFile(raw, word) {
     var readable = isReadable(raw);
     var name = 'boite-a-oublis_' + (word || (readable ? 'unveraendert' : 'beschaedigt')) + '_' + fileStamp()
       + (readable ? '.json' : '.txt');
-    util.downloadText(name, raw, readable ? 'application/json' : 'text/plain');
+    var type = readable ? 'application/json' : 'text/plain';
+    BAO.store.completeRaw(raw).then(function (complete) {
+      util.downloadText(name, complete.text, type);
+      if (complete.ink === 'behind') {
+        BAO.toast.error('In der Datei ' + name + ' fehlen die zuletzt gezeichneten Striche: Sie waren in der '
+          + 'Datenbank des Browsers nicht angekommen.', { timeout: 0 });
+      } else if (complete.ink && complete.ink !== 'ok') {
+        BAO.toast.error('Die Datei ' + name + ' enthält keine Handschrift: Sie ließ sich nicht aus der Datenbank '
+          + 'des Browsers lesen.', { timeout: 0 });
+      }
+    }, function (err) {
+      console.error('Der Stand ließ sich nicht vervollständigen:', err);
+      util.downloadText(name, raw, type);
+    });
     return name;
   }
 
@@ -7921,9 +9555,11 @@ body[data-projecting="true"] .toast-root { display: none; }
     if (info.state === 'hold') {
       // Solange die Rückfrage offen vor einem steht, sagt sie alles selbst.
       if (holdDialog) return null;
+      var trouble = inkTrouble(BAO.store.hold());
       var reasons = {
         corrupt: 'Der gespeicherte Bestand lässt sich nicht lesen.',
-        repaired: 'Der gespeicherte Bestand war teilweise beschädigt.',
+        repaired: trouble === 'unavailable' ? 'Die Handschrift lässt sich gerade nicht lesen.'
+          : (trouble === 'missing' ? 'Die Handschrift ist nicht mehr zu finden.' : 'Der gespeicherte Bestand war teilweise beschädigt.'),
         newer: 'Der Bestand stammt aus einer neueren Programmversion.',
         conflict: 'Ein anderes Fenster hat den Bestand geändert.',
         foreign: 'Der Bestand wurde in einem anderen Fenster geändert.'
@@ -8083,8 +9719,109 @@ body[data-projecting="true"] .toast-root { display: none; }
     });
   }
 
+  /* --- Nur die Handschrift fehlt -------------------------------------------------------------
+     Die Striche liegen in der Datenbank des Browsers, alles andere im lokalen
+     Speicher. Antwortet die Datenbank nicht oder ist sie geleert, ist der
+     Bestand nicht „beschädigt“ – und die Rückfrage sagt, was wirklich los ist
+     und was am ehesten hilft. */
+
+  /** 'unavailable' | 'missing', wenn beim Start nur die Handschrift fehlt – sonst ''. */
+  function inkTrouble(info) {
+    if (!info || info.reason !== 'repaired' || !info.inkOnly) return '';
+    return info.ink === 'unavailable' || info.ink === 'missing' ? info.ink : '';
+  }
+
+  function warningList(info) {
+    return h('div.note.note--warn', {},
+      h('ul', {}, info.warnings.slice(0, 4).map(function (warning) { return h('li', { text: warning }); })));
+  }
+
+  function continueWithoutInk() {
+    var result = BAO.store.resolveHold();
+    afterResolve();
+    if (result && result.kept) {
+      BAO.toast.ok('Der Bestand ist ohne die Handschrift gespeichert. Der unveränderte Stand liegt unter „Daten“ '
+        + 'bei den beiseitegelegten Ständen. Aus einer Sicherungsdatei lässt sich die Handschrift auch später '
+        + 'holen: unter „Daten“ beim Einlesen der Datei.', { timeout: 12000 });
+    }
+    return true;
+  }
+
+  /* Die Datenbank antwortet nicht. Meist ist nach dem Neuladen alles wieder da. */
+  function inkUnavailableDialog(info) {
+    openHoldDialog('repaired', {
+      title: 'Die Handschrift lässt sich gerade nicht lesen',
+      subtitle: 'Noch ist nichts überschrieben.',
+      width: '620px',
+      initialFocus: '.modal__foot .btn--primary',
+      body: h('div.stack', {},
+        h('p', {
+          text: 'Wörter, Tafeln und Einstellungen sind vollständig da. Die Striche der Whiteboards liegen in der '
+            + 'Datenbank des Browsers – und die antwortet im Augenblick nicht:'
+        }),
+        warningList(info),
+        h('p', {
+          text: 'Wer trotzdem weiterarbeitet, hat leere Whiteboards vor sich. Der unveränderte Stand wird dabei unter '
+            + '„Daten“ beiseitegelegt; über ihn bleiben die Striche erreichbar, sobald die Datenbank wieder antwortet.'
+        })
+      ),
+      actions: [
+        { label: 'Erst ansehen', value: 'later' },
+        { label: 'Ohne die Handschrift weiterarbeiten', kind: 'ghost', onSelect: continueWithoutInk },
+        { label: 'Neu laden', kind: 'primary', onSelect: function () { window.location.reload(); return false; } }
+      ]
+    });
+  }
+
+  /* Die Datenbank ist da, die Striche sind es nicht mehr. Zurück bringt sie eine Sicherungsdatei. */
+  function inkMissingDialog(info) {
+    openHoldDialog('repaired', {
+      title: 'Die Handschrift ist nicht mehr zu finden',
+      subtitle: 'Noch ist nichts überschrieben.',
+      width: '620px',
+      initialFocus: '.modal__foot .btn--primary',
+      body: h('div.stack', {},
+        h('p', {
+          text: 'Wörter, Tafeln und Einstellungen sind vollständig da. Die Striche der Whiteboards lagen in der '
+            + 'Datenbank des Browsers – dort sind sie nicht mehr:'
+        }),
+        warningList(info),
+        h('p', {
+          text: 'Das geschieht, wenn Browserdaten gelöscht wurden oder der Browser bei knappem Speicherplatz '
+            + 'aufgeräumt hat.'
+        }),
+        h('div.note', {},
+          h('strong', { text: 'So kommt sie zurück: ' }),
+          'mit einer Sicherungsdatei. Übernommen wird daraus nur die Handschrift der betroffenen Whiteboards – '
+            + 'alles andere bleibt, wie es jetzt ist.')
+      ),
+      actions: [
+        { label: 'Erst ansehen', value: 'later' },
+        { label: 'Ohne die Handschrift weiterarbeiten', kind: 'ghost', onSelect: continueWithoutInk },
+        {
+          label: 'Handschrift aus einer Sicherungsdatei holen', kind: 'primary',
+          onSelect: function (api) {
+            // Der Dialog bleibt stehen, bis wirklich etwas übernommen ist.
+            util.pickFile('application/json,.json').then(function (file) {
+              if (!file) return false;
+              return BAO.views.data.restoreInkFromFile(file);
+            }).then(function (restored) {
+              if (!restored) return;
+              api.close('restored');
+              afterResolve();
+            });
+            return false;
+          }
+        }
+      ]
+    });
+  }
+
   /* Der abgelegte Bestand war lesbar, aber nur nach Reparaturen. */
   function repairedDialog(info) {
+    var trouble = inkTrouble(info);
+    if (trouble === 'unavailable') { inkUnavailableDialog(info); return; }
+    if (trouble === 'missing') { inkMissingDialog(info); return; }
     var shown = info.warnings.slice(0, 8);
     var more = info.warnings.length - shown.length;
     openHoldDialog('repaired', {
@@ -11640,11 +13377,13 @@ body { position: relative; }
   }
 
   function addStroke(whiteboardId, stroke) {
-    return mutate(whiteboardId, 'Strich gezeichnet', function (board) { board.strokes.push(stroke); });
+    // Eine neue Liste statt push(): Die bisherige gehört auch den Momentaufnahmen (core/store.js).
+    return mutate(whiteboardId, 'Strich gezeichnet', function (board) { board.strokes = board.strokes.concat([stroke]); });
   }
 
   function replaceStrokes(whiteboardId, strokes, label) {
-    return mutate(whiteboardId, label || 'Striche geändert', function (board) { board.strokes = util.clone(strokes); });
+    // Unveränderte Striche bleiben dieselben Objekte – so erkennt der Speicher, was neu ist.
+    return mutate(whiteboardId, label || 'Striche geändert', function (board) { board.strokes = strokes.slice(); });
   }
 
   function setView(whiteboardId, view) {
@@ -19168,16 +20907,44 @@ body { position: relative; }
         })));
   }
 
-  /** Wie voll ist der Speicher des Browsers? Handschrift braucht am meisten Platz. */
+  /**
+   * Wie voll ist der lokale Speicher des Browsers? Liegt die Handschrift
+   * dort (ein Browser ohne Datenbank), braucht sie am meisten Platz.
+   */
   function usageNote(storage) {
     var usage = storage.usage;
     if (!usage || !storage.available) return null;
     var percent = Math.round(usage.share * 100);
     if (usage.share < 0.6) return null;
+    var inline = !storage.ink || storage.ink.place !== 'idb';
     return h('div.note' + (usage.share >= 0.8 ? '.note--warn' : ''), { dataset: { usage: String(percent) } },
       h('strong', { text: 'Der Speicher des Browsers ist zu etwa ' + percent + ' % gefüllt. ' }),
-      'Am meisten Platz brauchen Whiteboards mit viel Handschrift. Eine Sicherungsdatei erstellen und danach '
-        + 'nicht mehr benötigte Whiteboards löschen schafft Luft.');
+      inline
+        ? 'Am meisten Platz brauchen Whiteboards mit viel Handschrift. Eine Sicherungsdatei erstellen und danach '
+          + 'nicht mehr benötigte Whiteboards löschen schafft Luft.'
+        : 'Die Handschrift zählt hier nicht mit – sie liegt in der Datenbank des Browsers. Eine Sicherungsdatei '
+          + 'erstellen und danach nicht mehr Benötigtes löschen schafft Luft.');
+  }
+
+  /** Wo die Handschrift liegt und wie viel es ist – für die Programminformationen. */
+  function inkPlace(storage) {
+    var ink = storage.ink || { place: 'inline', strokes: 0 };
+    var count = ink.strokes.toLocaleString('de-DE') + ' ' + util.plural(ink.strokes, 'Strich', 'Striche');
+    if (ink.place !== 'idb') {
+      return h('span', { dataset: { ink: 'inline' } },
+        count + ' im lokalen Speicher' + (ink.moving ? ' – zieht gerade in die Datenbank des Browsers um' : ''));
+    }
+    var size = h('span');
+    // Wie viel Platz der Browser dafür hergibt, sagt er nur auf Nachfrage.
+    BAO.inkStore.estimate().then(function (estimate) {
+      if (!estimate || !estimate.quota) return;
+      var megabytes = estimate.usage / (1024 * 1024);
+      var used = megabytes < 10 ? (Math.round(megabytes * 10) / 10).toLocaleString('de-DE') : Math.round(megabytes).toLocaleString('de-DE');
+      var room = estimate.quota / (1024 * 1024 * 1024);
+      size.textContent = ' – belegt sind rund ' + used + ' MB, der Browser gibt bis zu '
+        + (room >= 10 ? Math.round(room) : Math.round(room * 10) / 10).toLocaleString('de-DE') + ' GB';
+    });
+    return h('span', { dataset: { ink: 'idb' } }, count + ' in der Datenbank des Browsers (IndexedDB)', size);
   }
 
   /* --- Beiseitegelegte Stände --------------------------------------------------------- */
@@ -19282,11 +21049,35 @@ body { position: relative; }
     );
   }
 
+  /** „46 Striche für 2 Whiteboards“ – found: das Ergebnis von backup.inkFrom. */
+  function inkSummary(found) {
+    return found.strokes.toLocaleString('de-DE') + ' ' + util.plural(found.strokes, 'Strich', 'Striche')
+      + ' für ' + (found.boards === 1 ? 'ein Whiteboard' : found.boards + ' Whiteboards');
+  }
+
+  /** Setzt die Striche aus einer Datei in die betroffenen Whiteboards ein – und sonst nichts. */
+  function takeInk(found) {
+    // Erst jetzt endet ein Anhalten: Der unveränderte Stand wandert beiseite, und es wird wieder gespeichert.
+    if (BAO.store.hold()) BAO.store.resolveHold();
+    BAO.store.commit('Handschrift aus Sicherungsdatei übernommen', function (draft) {
+      draft.whiteboards.forEach(function (wb) {
+        if (found.ink[wb.id]) wb.strokes = found.ink[wb.id];
+      });
+    });
+  }
+
   function showImportDialog(result) {
     var state = BAO.store.getState();
     var incoming = result.incoming;
     var before = BAO.backup.counts(state);
     var after = BAO.backup.counts(incoming);
+
+    // Whiteboards, die hier leer sind und in der Datei nicht – etwa, nachdem der Browser seine Datenbank
+    // geleert hat. Zusammenführen brächte ihre Striche nicht zurück, solange der Stand hier nicht älter
+    // ist. Dafür gibt es den dritten Weg: nur die Handschrift.
+    var held = BAO.store.hold();
+    var inkOnly = (!held || held.reason === 'repaired') ? BAO.backup.inkFrom(state, incoming) : null;
+    if (inkOnly && !inkOnly.strokes) inkOnly = null;
 
     var table = h('table.mini', {},
       h('thead', {}, h('tr', {},
@@ -19317,6 +21108,13 @@ body { position: relative; }
           ? h('div.note.note--warn', {}, h('strong', { text: 'Hinweise beim Prüfen:' }),
             h('ul', {}, result.warnings.slice(0, 6).map(function (w) { return h('li', { text: w }); })))
           : null,
+        inkOnly
+          ? h('div.note', { dataset: { inkOnly: String(inkOnly.strokes) } },
+            h('strong', { text: 'Leere Whiteboards: ' }),
+            'Die Datei enthält ' + inkSummary(inkOnly) + ', '
+              + (inkOnly.boards === 1 ? 'das hier leer ist' : 'die hier leer sind')
+              + '. „Nur die Handschrift übernehmen“ setzt allein diese Striche ein – alles andere bleibt, wie es jetzt ist.')
+          : null,
         h('div.stack.stack--tight', {},
           h('strong', { text: 'Wie sollen die Daten übernommen werden?' }),
           h('div.note', {
@@ -19327,7 +21125,15 @@ body { position: relative; }
         )
       ),
       actions: [
-        { label: 'Abbrechen', value: null, kind: 'ghost' },
+        { label: 'Abbrechen', value: null, kind: 'ghost' }
+      ].concat(inkOnly ? [{
+        label: 'Nur die Handschrift übernehmen',
+        onSelect: function () {
+          takeInk(inkOnly);
+          BAO.toast.undoable('Handschrift übernommen: ' + inkSummary(inkOnly) + '.', { timeout: 12000 });
+          return true;
+        }
+      }] : [], [
         {
           label: 'Zusammenführen', kind: 'primary',
           onSelect: function () {
@@ -19356,7 +21162,7 @@ body { position: relative; }
             });
           }
         }
-      ]
+      ])
     });
   }
 
@@ -19381,9 +21187,22 @@ body { position: relative; }
     BAO.store.replaceState(incoming, 'Sicherung wiederhergestellt');
   }
 
+  /**
+   * Eine „unverändert“ gesicherte Datei kann statt der Striche nur den
+   * Verweis auf die Datenbank dieses Browsers tragen – etwa, wenn eine ältere
+   * Programmdatei sie geschrieben hat. Liegen die Striche hier noch, kommen
+   * sie dazu. Sonst bleibt der Text, wie er ist, und die Prüfung der Datei
+   * sagt, was fehlt.
+   */
+  function withLocalInk(text) {
+    return BAO.store.completeRaw(text).then(function (complete) {
+      return complete.ink === 'ok' ? complete.text : text;
+    }, function () { return text; });
+  }
+
   function handleBackupFile(file) {
     if (!file) return;
-    util.readFileAsText(file).then(function (text) {
+    util.readFileAsText(file).then(withLocalInk).then(function (text) {
       var result = BAO.backup.analyse(text, BAO.store.getState());
       if (!result.ok) { showRejectedFile(result); return; }
       showImportDialog(result);
@@ -19400,7 +21219,7 @@ body { position: relative; }
    */
   function restoreBackupFile(file) {
     if (!file) return Promise.resolve(false);
-    return util.readFileAsText(file).then(function (text) {
+    return util.readFileAsText(file).then(withLocalInk).then(function (text) {
       var result = BAO.backup.analyse(text, BAO.store.getState());
       if (!result.ok) { showRejectedFile(result); return false; }
       var content = BAO.stock.describeContent(Object.assign({}, result.meta.counts, { units: 0 }));
@@ -19408,12 +21227,57 @@ body { position: relative; }
         title: 'Diese Sicherungsdatei einlesen?',
         text: (result.meta.exportedAt ? 'Erstellt am ' + util.formatDateTime(result.meta.exportedAt) + '. ' : '')
           + (content ? 'Sie enthält: ' + content + '.' : 'Sie enthält noch keine eigenen Inhalte.'),
-        detail: 'Der Inhalt der Datei wird zum Bestand dieser App.',
+        detail: 'Der Inhalt der Datei wird zum Bestand dieser App.'
+          + (result.warnings.length ? ' Hinweis beim Prüfen: ' + result.warnings[0] : ''),
         confirmLabel: 'Einlesen'
       }).then(function (confirmed) {
         if (!confirmed) return false;
         restoreIncoming(result);
         BAO.toast.ok('Bestand aus der Sicherungsdatei wiederhergestellt.', { timeout: 7000 });
+        return true;
+      });
+    }).catch(function (err) {
+      BAO.toast.error('Die Datei konnte nicht gelesen werden: ' + err.message);
+      return false;
+    });
+  }
+
+  /**
+   * Holt nur die Handschrift aus einer Sicherungsdatei – für Whiteboards,
+   * deren Striche in der Datenbank des Browsers nicht mehr zu finden sind.
+   * Alles andere im Bestand bleibt, wie es ist.
+   * @returns {Promise<boolean>} true, wenn Striche übernommen wurden
+   */
+  function restoreInkFromFile(file) {
+    if (!file) return Promise.resolve(false);
+    return util.readFileAsText(file).then(withLocalInk).then(function (text) {
+      var result = BAO.backup.analyse(text, BAO.store.getState());
+      if (!result.ok) { showRejectedFile(result); return false; }
+      var held = BAO.store.hold();
+      var found = BAO.backup.inkFrom(BAO.store.getState(), result.incoming, held ? held.inkLost : null);
+      if (!found.strokes) {
+        return BAO.modal.open({
+          title: 'Diese Datei bringt die Handschrift nicht zurück',
+          width: '520px',
+          body: h('div.stack', {},
+            h('p', { text: 'Sie enthält keine Striche für die betroffenen Whiteboards. Der Bestand wurde nicht verändert.' }),
+            h('p.hint', { text: 'Vielleicht gibt es eine jüngere Sicherungsdatei – etwa im Ordner, in den die App von selbst sichert.' })),
+          actions: [{ label: 'Verstanden', value: null, kind: 'primary' }]
+        }).then(function () { return false; });
+      }
+      var summary = inkSummary(found);
+      return BAO.modal.confirm({
+        title: 'Handschrift aus dieser Datei übernehmen?',
+        text: (result.meta.exportedAt ? 'Erstellt am ' + util.formatDateTime(result.meta.exportedAt) + '. ' : '')
+          + 'Sie enthält ' + summary + '.'
+          + (found.missing ? ' Für ' + (found.missing === 1 ? 'ein Whiteboard' : found.missing + ' Whiteboards')
+            + ' hat sie keine Striche.' : ''),
+        detail: 'Übernommen wird nur die Handschrift. Alles andere bleibt, wie es jetzt ist.',
+        confirmLabel: 'Übernehmen'
+      }).then(function (confirmed) {
+        if (!confirmed) return false;
+        takeInk(found);
+        BAO.toast.ok('Handschrift übernommen: ' + summary + '.', { timeout: 8000 });
         return true;
       });
     }).catch(function (err) {
@@ -19817,10 +21681,27 @@ body { position: relative; }
                     text: 'Der jetzige Bestand wird durch den Stand vom ' + util.formatDateTime(safety.savedAt) + ' ersetzt.',
                     confirmLabel: 'Wiederherstellen', danger: true
                   }).then(function (confirmed) {
-                    if (!confirmed) return;
-                    var checked = schema.validateState(safety.state);
+                    if (!confirmed) return null;
+                    // Die Handschrift der Sicherheitskopie liegt in der Datenbank des Browsers.
+                    return BAO.store.safetyCopy();
+                  }).then(function (copy) {
+                    if (!copy || !copy.state) return;
+                    if (copy.ink === 'unavailable') {
+                      // Wiederherstellen würde die Kopie ersetzen – und ihre Striche wären dann für immer verwaist.
+                      BAO.toast.error('Die Handschrift der Sicherheitskopie liegt in der Datenbank des Browsers, und '
+                        + 'die lässt sich gerade nicht lesen. Es wurde nichts geändert. Oft hilft es, alle Fenster der '
+                        + 'App zu schließen und sie neu zu öffnen.', { timeout: 0 });
+                      return;
+                    }
+                    var checked = schema.validateState(copy.state);
                     BAO.store.replaceState(checked.state, 'Sicherheitskopie wiederhergestellt');
-                    BAO.toast.undoable('Sicherheitskopie wiederhergestellt.');
+                    if (copy.ink && copy.ink !== 'ok') {
+                      BAO.toast.error('Sicherheitskopie wiederhergestellt – ihre Handschrift war in der Datenbank des '
+                        + 'Browsers aber nicht mehr ' + (copy.ink === 'behind' ? 'vollständig ' : '') + 'zu finden. '
+                        + '„Rückgängig“ holt den Stand von eben zurück.', { timeout: 0 });
+                    } else {
+                      BAO.toast.undoable('Sicherheitskopie wiederhergestellt.');
+                    }
                   });
                 }
               }))
@@ -19868,6 +21749,7 @@ body { position: relative; }
                 + (storage.usage ? ' – rund ' + Math.max(1, Math.round(storage.usage.share * 100)) + ' % des üblichen Platzes' : '')
               : 'nicht verfügbar – bitte regelmäßig exportieren'
           }),
+          h('dt', { text: 'Handschrift' }), h('dd', {}, inkPlace(storage)),
           h('dt', { text: 'Zuletzt gespeichert' }), h('dd', { text: util.formatDateTime(storage.savedAt) || '–' }),
           h('dt', { text: 'Datenschutz' }), h('dd', {
             text: 'Keine Konten, keine Server, keine Übertragung. Alles bleibt auf diesem Rechner.'
@@ -19907,7 +21789,7 @@ body { position: relative; }
 
   BAO.views = BAO.views || {};
   BAO.views.data = {
-    render: render, exportAll: exportAll, removeSamples: removeSamples,
+    render: render, exportAll: exportAll, removeSamples: removeSamples, restoreInkFromFile: restoreInkFromFile,
     handleBackupFile: handleBackupFile, restoreBackupFile: restoreBackupFile, handleCsvFile: handleCsvFile
   };
 })(window.BAO = window.BAO || {});
@@ -20810,6 +22692,32 @@ body { position: relative; }
 
   function start() {
     BAO.store.init();
+    if (BAO.store.getState()) { boot(); return; }
+
+    // Die Handschrift liegt in der Datenbank des Browsers: Der Bestand ist erst
+    // einen Augenblick später vollständig (siehe core/store.js). Was sofort zu
+    // sehen ist, steht schon im Dokument – sonst blitzte bei jedem Start die
+    // andere Helligkeit auf.
+    var early = BAO.store.loadingSettings();
+    if (early) {
+      if (early.theme === 'light' || early.theme === 'dark' || early.theme === 'auto') applyTheme(early.theme);
+      document.getElementById('shell').dataset.rail = early.railCollapsed === true ? 'collapsed' : '';
+    }
+    // Meist geht es schneller, als sich ein Hinweis lesen ließe. Dauert es, steht da, warum.
+    var view = document.getElementById('view');
+    var note = null;
+    var waiting = window.setTimeout(function () {
+      note = util.h('p.hint', { role: 'status', style: { padding: 'var(--sp-5)' }, text: 'Der Bestand wird geladen …' });
+      view.appendChild(note);
+    }, 400);
+    BAO.store.whenReady(function () {
+      window.clearTimeout(waiting);
+      if (note && note.parentNode) note.parentNode.removeChild(note);
+      boot();
+    });
+  }
+
+  function boot() {
     var state = BAO.store.getState();
 
     applyTheme(state.settings.theme);

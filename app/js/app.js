@@ -892,6 +892,32 @@
 
   function start() {
     BAO.store.init();
+    if (BAO.store.getState()) { boot(); return; }
+
+    // Die Handschrift liegt in der Datenbank des Browsers: Der Bestand ist erst
+    // einen Augenblick später vollständig (siehe core/store.js). Was sofort zu
+    // sehen ist, steht schon im Dokument – sonst blitzte bei jedem Start die
+    // andere Helligkeit auf.
+    var early = BAO.store.loadingSettings();
+    if (early) {
+      if (early.theme === 'light' || early.theme === 'dark' || early.theme === 'auto') applyTheme(early.theme);
+      document.getElementById('shell').dataset.rail = early.railCollapsed === true ? 'collapsed' : '';
+    }
+    // Meist geht es schneller, als sich ein Hinweis lesen ließe. Dauert es, steht da, warum.
+    var view = document.getElementById('view');
+    var note = null;
+    var waiting = window.setTimeout(function () {
+      note = util.h('p.hint', { role: 'status', style: { padding: 'var(--sp-5)' }, text: 'Der Bestand wird geladen …' });
+      view.appendChild(note);
+    }, 400);
+    BAO.store.whenReady(function () {
+      window.clearTimeout(waiting);
+      if (note && note.parentNode) note.parentNode.removeChild(note);
+      boot();
+    });
+  }
+
+  function boot() {
     var state = BAO.store.getState();
 
     applyTheme(state.settings.theme);

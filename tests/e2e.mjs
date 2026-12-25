@@ -81,8 +81,24 @@ const STATE_KEY = 'bao.state.v1';
 
 const appReady = (page) => page.waitForFunction(() => window.BAO && window.BAO.store && window.BAO.store.getState());
 
-async function openOwnApp(browser) {
+/**
+ * Die App in einem eigenen Browserprofil.
+ * inkDb: false – ein Browser ohne Datenbank für die Handschrift: Die Striche bleiben im lokalen Speicher.
+ * stored: Text – der Bestand, der beim allerersten Öffnen schon im Speicher liegt (etwa aus einer älteren Programmdatei).
+ * slowInkDb: true – die Datenbank antwortet so viele Millisekunden verzögert, wie im lokalen Speicher
+ *   unter „pruefung.datenbank-ms“ steht (ohne den Eintrag: sofort).
+ */
+async function openOwnApp(browser, options = {}) {
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+  if (options.inkDb === false) await context.addInitScript(blockInkDatabase);
+  if (options.slowInkDb) await context.addInitScript(slowInkDatabase);
+  if (options.stored !== undefined) {
+    await context.addInitScript(([key, text]) => {
+      if (localStorage.getItem('pruefung.vorbelegt') !== null) return;
+      localStorage.setItem('pruefung.vorbelegt', '1');
+      localStorage.setItem(key, text);
+    }, [STATE_KEY, options.stored]);
+  }
   const errors = [];
   const downloads = [];
   const watch = (page) => {
@@ -97,6 +113,32 @@ async function openOwnApp(browser) {
   await page.goto(appUrl);
   await appReady(page);
   return { context, page, errors, downloads, watch };
+}
+
+/** Läuft vor den Skripten der Seite: Die Datenbank für die Handschrift lässt sich nicht öffnen. */
+function blockInkDatabase() {
+  const open = IDBFactory.prototype.open;
+  IDBFactory.prototype.open = function (name, ...rest) {
+    if (name === 'bao.ink') throw new DOMException('Für die Prüfung gesperrt.', 'SecurityError');
+    return open.call(this, name, ...rest);
+  };
+}
+
+/** Läuft vor den Skripten der Seite: Die Datenbank für die Handschrift öffnet sich erst nach einer Wartezeit. */
+function slowInkDatabase() {
+  const open = IDBFactory.prototype.open;
+  IDBFactory.prototype.open = function (name, ...rest) {
+    const real = open.call(this, name, ...rest);
+    let delay = 0;
+    try { delay = Number(localStorage.getItem('pruefung.datenbank-ms')) || 0; } catch (error) { /* dann ohne Wartezeit */ }
+    if (name !== 'bao.ink' || !delay) return real;
+    // Die App bekommt eine Anfrage, deren Erfolg erst später gemeldet wird.
+    const request = { result: undefined, error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
+    real.onupgradeneeded = (event) => { request.result = real.result; if (request.onupgradeneeded) request.onupgradeneeded(event); };
+    real.onsuccess = (event) => setTimeout(() => { request.result = real.result; if (request.onsuccess) request.onsuccess(event); }, delay);
+    real.onerror = (event) => { request.error = real.error; if (request.onerror) request.onerror(event); };
+    return request;
+  };
 }
 
 async function restartApp(page) {
@@ -556,9 +598,11 @@ async function checkStockAtStart(browser) {
 async function checkFullStorage(browser) {
   section('14f. Voller Speicher');
 
-  // Die Sicherheitskopie vor dem Ersetzen passt nicht mehr in den Browserspeicher
+  // Die Sicherheitskopie vor dem Ersetzen passt nicht mehr in den Browserspeicher.
+  // So weit kommt es nur noch, wo die Handschrift im lokalen Speicher liegen
+  // muss – in einem Browser ohne Datenbank (mit Datenbank: Abschnitt 14p).
   {
-    const { context, page, errors, downloads } = await openOwnApp(browser);
+    const { context, page, errors, downloads } = await openOwnApp(browser, { inkDb: false });
     const share = await addHeavyWhiteboard(page, 2700);
     const result = await page.evaluate(async () => {
       const fresh = BAO.schema.emptyState();
@@ -656,9 +700,9 @@ async function checkFullStorage(browser) {
     await context.close();
   }
 
-  // Früher Hinweis, bevor es so weit ist
+  // Früher Hinweis, bevor es so weit ist – ebenfalls ohne Datenbank
   {
-    const { context, page } = await openOwnApp(browser);
+    const { context, page } = await openOwnApp(browser, { inkDb: false });
     const share = await addHeavyWhiteboard(page, 3900);
     await restartApp(page);
     const first = await page.locator('.toast:has-text("gefüllt")').count();
@@ -2095,6 +2139,45 @@ async function checkAutoBackup(browser) {
     (await auto()).folder === '' && (await auto()).permission === 'none' && filesAfter.includes(todaysFile)
     && (await folder()).length === filesAfter.length);
 
+  // --- Viel Handschrift: Die Datei entsteht in Stücken, die App bleibt bedienbar ------------
+  await page.evaluate(() => BAO.autoBackup.chooseFolder());
+  await addHeavyWhiteboard(page, 12000);
+  await page.waitForFunction(() => !BAO.store.storageInfo().unsaved, null, { timeout: 20000 }).catch(() => null);
+  const large = await page.evaluate(async () => {
+    BAO.autoBackup.timing.delay = 3600000;
+    BAO.autoBackup.timing.maxWait = 3600000;
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    const state = BAO.store.getState();
+    const strokes = (source) => source.whiteboards.reduce((sum, wb) => sum + wb.strokes.length, 0);
+    // Zum Vergleich: dieselbe Datei am Stück – so lange stünde die App still.
+    let started = performance.now();
+    const whole = BAO.backup.serialize(BAO.backup.exportFrame(state));
+    const atOnce = performance.now() - started;
+    let writes = 0;
+    const write = FileSystemWritableFileStream.prototype.write;
+    FileSystemWritableFileStream.prototype.write = function (data) { writes += 1; return write.call(this, data); };
+    // Ein Taktgeber misst, wie lange die App höchstens nicht zum Zug kommt.
+    let last = performance.now();
+    let worst = 0;
+    const clock = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; }, 1);
+    const result = await BAO.autoBackup.writeNow();
+    clearInterval(clock);
+    FileSystemWritableFileStream.prototype.write = write;
+    if (!result.ok) return { ok: false, reason: result.reason || result.error || '' };
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Sicherungen');
+    const text = await (await (await dir.getFileHandle(result.file)).getFile()).text();
+    const read = BAO.backup.analyse(text, BAO.schema.emptyState());
+    return {
+      ok: true, writes, atOnce: Math.round(atOnce), worst: Math.round(worst), megabytes: Math.round(text.length / 104857.6) / 10,
+      sameLength: text.length === whole.length, expected: strokes(state), found: read.ok ? strokes(read.incoming) : -1
+    };
+  });
+  check('Viel Handschrift: Die Sicherungsdatei entsteht in Stücken und ist vollständig',
+    large.ok && large.writes >= 10 && large.sameLength && large.expected > 12000 && large.found === large.expected,
+    JSON.stringify(large));
+  check('Die App bleibt währenddessen bedienbar – am Stück geschrieben stünde sie um ein Vielfaches länger still',
+    large.ok && large.worst < large.atOnce / 2 && large.worst < 250, JSON.stringify(large));
+
   check('keine Fehler bei der Sicherung in den Ordner', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
   await rm(profileDir, { recursive: true, force: true });
@@ -2644,6 +2727,594 @@ async function checkWhiteboardBeam(browser) {
 
   check('14o: keine Fehler, weder im Laptop- noch im Beamerfenster', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
+}
+
+/* --- 14p. Handschrift in der Datenbank des Browsers ----------------------- */
+async function checkInkDatabase(browser) {
+  section('14p. Handschrift in der Datenbank des Browsers');
+
+  /** Wartet, bis die Handschrift in der Datenbank liegt und nichts mehr offen ist. */
+  const settled = (page) => page.waitForFunction(() => {
+    const info = BAO.store.storageInfo();
+    return info.ink.place === 'idb' && !info.ink.moving && !info.unsaved && info.state === 'ok';
+  }, null, { timeout: 20000 }).then(() => true, () => false);
+  /** Strichzahl eines Whiteboards, gesucht nach Kennung oder Titel; -1: Das Whiteboard gibt es nicht. */
+  const strokeCount = (page, which) => page.evaluate((wanted) => {
+    const board = BAO.store.getState().whiteboards.find((item) => item.id === wanted || item.title === wanted);
+    return board ? board.strokes.length : -1;
+  }, which);
+  const inkJson = (page, which) => page.evaluate((wanted) => {
+    const board = BAO.store.getState().whiteboards.find((item) => item.id === wanted || item.title === wanted);
+    return board ? JSON.stringify(board.strokes) : '';
+  }, which);
+  const storedDoc = async (page) => JSON.parse(await storedRaw(page));
+  /** Was die Datenbank selbst zu einer Generation enthält – an der App vorbei gelesen. */
+  const inDatabase = (page, gen) => page.evaluate((generation) => new Promise((resolve, reject) => {
+    const request = indexedDB.open('bao.ink');
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const out = { rev: null, generations: 0, blocks: 0, largest: 0, boards: {} };
+      let keys = [];
+      let values = [];
+      const tx = db.transaction(['gens', 'blocks'], 'readonly');
+      tx.objectStore('gens').get(generation).onsuccess = (event) => { out.rev = event.target.result ? event.target.result.rev : null; };
+      tx.objectStore('gens').count().onsuccess = (event) => { out.generations = event.target.result; };
+      const range = IDBKeyRange.bound([generation], [generation, []]);
+      tx.objectStore('blocks').getAllKeys(range).onsuccess = (event) => { keys = event.target.result; };
+      tx.objectStore('blocks').getAll(range).onsuccess = (event) => { values = event.target.result; };
+      tx.oncomplete = () => {
+        keys.forEach((key, i) => {
+          const size = values[i].s.length;
+          out.boards[key[1]] = (out.boards[key[1]] || 0) + size;
+          out.blocks += 1;
+          out.largest = Math.max(out.largest, size);
+        });
+        db.close();
+        resolve(out);
+      };
+      tx.onabort = () => { db.close(); reject(tx.error); };
+    };
+  }), gen);
+  /** Ein Strich, wie ihn das Whiteboard beim Absetzen des Stifts ablegt. */
+  const drawIn = (page, which, top) => page.evaluate(([wanted, y]) => {
+    const points = [];
+    for (let k = 0; k < 40; k++) points.push(60 + k * 5, Math.round((y + Math.sin(k / 4) * 8) * 10) / 10, 0.5);
+    BAO.store.commit('Strich gezeichnet', (draft) => {
+      const board = draft.whiteboards.find((item) => item.id === wanted || item.title === wanted);
+      board.strokes = board.strokes.concat([BAO.schema.makeStroke({ tool: 'pen', points })]);
+      board.updatedAt = BAO.util.nowISO();
+    });
+  }, [which, top]);
+
+  // Erster Start, Zeichnen mit der Maus, Rückgängig, Neuladen
+  {
+    const { context, page, errors } = await openOwnApp(browser);
+    const seedInk = await inkJson(page, 'wbd_fr_notes');
+    const moved = await settled(page);
+    const doc = await storedDoc(page);
+    const ref = doc.inkStore || {};
+    check('Beim ersten Start zieht die Handschrift in die Datenbank des Browsers um',
+      moved && !!ref.gen && !!ref.counts && ref.counts.wbd_fr_notes === 5
+      && doc.whiteboards.every((wb) => wb.strokes === undefined), JSON.stringify(doc.inkStore));
+    const first = await inDatabase(page, ref.gen);
+    check('In der Datenbank liegen dieselben Striche, im lokalen Speicher steht nur noch der Verweis',
+      first.rev === ref.rev && first.boards.wbd_fr_notes === 5 && await inkJson(page, 'wbd_fr_notes') === seedInk,
+      JSON.stringify(first));
+
+    await page.evaluate(() => { BAO.app.setContext('sub_fr', 'grp_fr9b'); BAO.app.go('whiteboard/wbd_fr_notes'); });
+    await page.waitForSelector('.wb-ink');
+    await page.waitForTimeout(400);
+    await page.evaluate(() => BAO.views.whiteboard.controller().setTool('pen'));
+    const box = await page.locator('.wb-ink').boundingBox();
+    const sizeBefore = (await storedRaw(page)).length;
+    for (let n = 0; n < 3; n++) {
+      const y = box.y + box.height / 2 + 40 + n * 40;
+      await page.mouse.move(box.x + 220, y);
+      await page.mouse.down();
+      for (let i = 1; i <= 25; i++) await page.mouse.move(box.x + 220 + i * 12, y + Math.sin(i / 3) * 14);
+      await page.mouse.up();
+      await page.waitForTimeout(120);
+    }
+    await settled(page);
+    const drawn = await storedDoc(page);
+    const second = await inDatabase(page, ref.gen);
+    check('Jeder Strich geht einzeln in die Datenbank – das Dokument im lokalen Speicher wächst dabei nicht',
+      drawn.inkStore.gen === ref.gen && drawn.inkStore.rev === ref.rev + 3 && drawn.inkStore.counts.wbd_fr_notes === 8
+      && second.rev === drawn.inkStore.rev && second.boards.wbd_fr_notes === 8 && second.blocks === 1
+      && Math.abs((await storedRaw(page)).length - sizeBefore) < 200,
+      JSON.stringify([drawn.inkStore, second, (await storedRaw(page)).length - sizeBefore]));
+
+    await page.evaluate(() => { if (document.activeElement && document.activeElement.blur) document.activeElement.blur(); });
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(200);
+    await settled(page);
+    const undone = await inDatabase(page, ref.gen);
+    check('„Rückgängig“ gilt auch in der Datenbank',
+      await strokeCount(page, 'wbd_fr_notes') === 7 && undone.boards.wbd_fr_notes === 7
+      && (await storedDoc(page)).inkStore.counts.wbd_fr_notes === 7, JSON.stringify(undone));
+
+    // Das Whiteboard zu öffnen, vermerkt „zuletzt benutzt“ – der Vergleich braucht eine Seite, die nichts ändert.
+    await page.evaluate(() => BAO.app.go('daten'));
+    await page.waitForSelector('[data-ink]');
+    await settled(page);
+    const beforeReload = await inkJson(page, 'wbd_fr_notes');
+    const rawBeforeReload = await storedRaw(page);
+    await restartApp(page);
+    check('Nach dem Neuladen ist die Handschrift Strich für Strich wieder da – ohne Rückfrage',
+      await inkJson(page, 'wbd_fr_notes') === beforeReload && await holdReason(page) === ''
+      && await page.evaluate(() => BAO.store.storageInfo().ink.place) === 'idb');
+    await page.waitForTimeout(500);
+    check('Ein Start, bei dem sich nichts ändert, schreibt auch nichts', await storedRaw(page) === rawBeforeReload);
+
+    await page.waitForSelector('[data-ink]');
+    await page.waitForTimeout(300);
+    const place = await page.textContent('[data-ink]');
+    check('Unter „Daten“ steht, wo die Handschrift liegt und wie viele Striche es sind',
+      await page.locator('[data-ink="idb"]').count() === 1 && /^7 Striche in der Datenbank des Browsers/.test(place), place);
+    await page.screenshot({ path: join(shotDir, 'daten-handschrift.png') });
+    check('keine Fehler mit der Handschrift in der Datenbank', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Viel Handschrift: die Sicherheitskopie und der lokale Speicher
+  {
+    const { context, page, errors, downloads } = await openOwnApp(browser);
+    await settled(page);
+    await addHeavyWhiteboard(page, 2700);
+    await settled(page);
+    const heavy = await inkJson(page, 'Groß');
+    const result = await page.evaluate(async () => {
+      const fresh = BAO.schema.emptyState();
+      BAO.seed.fill(fresh);
+      BAO.store.replaceState(fresh, 'Alles zurückgesetzt');
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      const copy = localStorage.getItem('bao.safety.v1') || '';
+      return { safety: copy.length, share: BAO.storage.usage().share };
+    });
+    await settled(page);
+    await page.waitForTimeout(300);
+    check('Mit Datenbank bleibt die Sicherheitskopie auch bei 2.700 Strichen im Browser – ohne Datei',
+      result.safety > 0 && result.safety < 300000 && result.share < 0.2 && downloads.length === 0
+      && await strokeCount(page, 'Groß') === -1,
+      JSON.stringify(result) + ' · ' + downloads.join(', '));
+
+    await page.evaluate(() => BAO.app.go('daten'));
+    await page.click('button:has-text("Sicherheitskopie wiederherstellen")');
+    await page.click('.modal__foot button:text-is("Wiederherstellen")');
+    await page.waitForFunction(() => BAO.store.getState().whiteboards.some((wb) => wb.title === 'Groß'), null, { timeout: 10000 })
+      .catch(() => null);
+    check('Die Sicherheitskopie bringt die Handschrift vollständig zurück',
+      await inkJson(page, 'Groß') === heavy && heavy.length > 1000000
+      && await page.locator('.toast:has-text("Sicherheitskopie wiederhergestellt.")').count() === 1);
+    await settled(page);
+    await restartApp(page);
+    check('Auch der wiederhergestellte Bestand übersteht das Neuladen',
+      await inkJson(page, 'Groß') === heavy && await holdReason(page) === '');
+    check('keine Fehler bei Sicherheitskopie und Wiederherstellung', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Dreimal so viel, wie bisher in den Speicher passte
+  {
+    const { context, page, errors } = await openOwnApp(browser);
+    await settled(page);
+    await addHeavyWhiteboard(page, 12000);
+    const saved = await settled(page);
+    const lift = await page.evaluate(() => {
+      const id = BAO.store.getState().whiteboards.find((wb) => wb.title === 'Groß').id;
+      const times = [];
+      for (let n = 0; n < 9; n++) {
+        const points = [];
+        for (let k = 0; k < 60; k++) points.push(40 + k * 3, 900 + n * 12 + Math.round(Math.sin(k / 4) * 60) / 10, 0.5);
+        const stroke = BAO.schema.makeStroke({ tool: 'pen', points });
+        const start = performance.now();
+        BAO.store.commit('Strich gezeichnet', (draft) => {
+          const board = draft.whiteboards.find((wb) => wb.id === id);
+          board.strokes = board.strokes.concat([stroke]);
+        });
+        times.push(performance.now() - start);
+      }
+      return times.sort((a, b) => a - b)[4];
+    });
+    await settled(page);
+    const info = await page.evaluate(() => ({ share: BAO.storage.usage().share, ink: BAO.store.storageInfo().ink }));
+    const before = await inkJson(page, 'Groß');
+    await restartApp(page);
+    check('12.000 Striche – dreimal so viel, wie bisher in den Speicher passte – sind nach dem Neuladen vollständig da',
+      saved && await strokeCount(page, 'Groß') === 12009 && await inkJson(page, 'Groß') === before
+      && await holdReason(page) === '', String(await strokeCount(page, 'Groß')));
+    check('Der lokale Speicher bleibt dabei fast leer, und kein Hinweis auf vollen Speicher erscheint',
+      info.share < 0.1 && info.ink.strokes === 12014 && await page.locator('.toast:has-text("gefüllt")').count() === 0,
+      JSON.stringify(info));
+    check('Ein Strich mehr kostet auch dann nur Millisekunden', lift < 40, lift.toFixed(1) + ' ms');
+    check('keine Fehler mit 12.000 Strichen', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Zwei Fenster
+  {
+    const { context, page: first, errors, watch } = await openOwnApp(browser);
+    await settled(first);
+    const before = await storedRaw(first);
+    const second = watch(await context.newPage());
+    await second.goto(appUrl);
+    await appReady(second);
+    await second.waitForTimeout(500);
+    check('Ein zweites Fenster liest die Handschrift aus der Datenbank und ändert nichts am Speicher',
+      await storedRaw(first) === before && await strokeCount(second, 'wbd_fr_notes') === 5
+      && await second.evaluate(() => BAO.store.storageInfo().ink.place) === 'idb');
+
+    await drawIn(second, 'wbd_fr_notes', 300);
+    await first.waitForFunction(() => BAO.store.getState().whiteboards[0].strokes.length === 6, null, { timeout: 6000 })
+      .catch(() => null);
+    check('Ein Strich aus dem zweiten Fenster erscheint im ersten – ohne Neuladen',
+      await strokeCount(first, 'wbd_fr_notes') === 6 && await inkJson(first, 'wbd_fr_notes') === await inkJson(second, 'wbd_fr_notes'));
+    await settled(second);
+
+    // Beide zeichnen, bevor eines abgelegt hat. Das erste ist „mitten im Schreiben“.
+    await drawIn(first, 'wbd_fr_notes', 340);
+    await first.evaluate(() => {
+      window.__busy = setInterval(() => {
+        BAO.store.commit('Test: weitergeschrieben', (draft) => { draft.ui.probe = Date.now(); }, { undoable: false });
+      }, 60);
+    });
+    await second.evaluate(() => {
+      const ctx = BAO.select.context(BAO.store.getState());
+      BAO.store.commit('Whiteboard angelegt', (draft) => {
+        const board = BAO.schema.makeWhiteboard({ subjectId: ctx.subject.id, groupId: ctx.group.id, title: 'Nebenan' });
+        board.strokes.push(BAO.schema.makeStroke({ tool: 'pen', points: [10, 10, 0.5, 60, 40, 0.5, 120, 20, 0.5] }));
+        draft.whiteboards.push(board);
+      });
+    });
+    await first.waitForFunction(() => !!BAO.store.hold(), null, { timeout: 10000 }).catch(() => null);
+    await first.evaluate(() => clearInterval(window.__busy));
+    await first.waitForTimeout(450);
+    check('Zeichnen zwei Fenster zugleich, überschreibt keines die Striche des anderen: Die App fragt nach',
+      await holdReason(first) === 'conflict' && (await dialogTitle(first)).includes('Zwei Fenster')
+      && await strokeCount(first, 'wbd_fr_notes') === 7 && await strokeCount(first, 'Nebenan') === -1
+      && await strokeCount(second, 'wbd_fr_notes') === 6 && await strokeCount(second, 'Nebenan') === 1,
+      await holdReason(first) + ' · ' + await dialogTitle(first));
+    await first.click('.modal__foot button:has-text("Zusammenführen")');
+    await settled(first);
+    check('„Zusammenführen“ behält die Handschrift aus beiden Fenstern',
+      await holdReason(first) === '' && await strokeCount(first, 'wbd_fr_notes') === 7 && await strokeCount(first, 'Nebenan') === 1,
+      [await strokeCount(first, 'wbd_fr_notes'), await strokeCount(first, 'Nebenan')].join(' / '));
+    await second.waitForFunction(() => BAO.store.getState().whiteboards[0].strokes.length === 7, null, { timeout: 6000 })
+      .catch(() => null);
+    check('Das andere Fenster zeigt danach denselben Stand',
+      await inkJson(second, 'wbd_fr_notes') === await inkJson(first, 'wbd_fr_notes') && await strokeCount(second, 'Nebenan') === 1
+      && await holdReason(second) === '');
+    await restartApp(first);
+    check('Der zusammengeführte Stand übersteht das Neuladen',
+      await strokeCount(first, 'wbd_fr_notes') === 7 && await strokeCount(first, 'Nebenan') === 1 && await holdReason(first) === '');
+    check('keine Fehler mit zwei Fenstern und Handschrift', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Abgelegte Stände als Datei: mit den Strichen, nicht nur mit dem Verweis
+  {
+    const { context, page, errors } = await openOwnApp(browser);
+    await settled(page);
+    await drawIn(page, 'wbd_fr_notes', 300);
+    await settled(page);
+    const files = [];
+    page.on('download', (download) => files.push(download.path().then((path) => readFile(path, 'utf8'))));
+    const planted = await page.evaluate((key) => {
+      const data = JSON.parse(localStorage.getItem(key));
+      data.lexemes = 'kaputt';
+      const raw = JSON.stringify(data);
+      localStorage.setItem(key, raw);
+      return raw;
+    }, STATE_KEY);
+    await restartApp(page);
+    check('Ein teilweise beschädigter Bestand behält beim Start seine Handschrift',
+      await holdReason(page) === 'repaired' && await strokeCount(page, 'wbd_fr_notes') === 6 && await storedRaw(page) === planted,
+      await holdReason(page) + ' · ' + await strokeCount(page, 'wbd_fr_notes'));
+    await page.click('.modal__foot button:has-text("Unveränderten Stand als Datei sichern")');
+    await page.waitForTimeout(700);
+    const held = files.length ? JSON.parse(await files[0]) : null;
+    check('Die Datei mit dem unveränderten Stand enthält die Striche – nicht nur den Verweis auf die Datenbank',
+      !!held && held.inkStore === undefined && held.lexemes === 'kaputt' && held.whiteboards[0].strokes.length === 6
+      && !planted.includes('"points"'), held ? String(held.whiteboards[0].strokes && held.whiteboards[0].strokes.length) : 'keine Datei');
+
+    await page.click('.modal__foot button:has-text("Mit dem reparierten Bestand weiterarbeiten")');
+    await settled(page);
+    const kept = await page.evaluate(() => BAO.storage.listAside().map((copy) => BAO.storage.readAside(copy.key)));
+    const now = await storedDoc(page);
+    const old = JSON.parse(planted).inkStore;
+    check('Weiterarbeiten beginnt eine neue Handschrift-Generation; die des beiseitegelegten Stands bleibt unberührt',
+      kept.length === 1 && kept[0] === planted && now.inkStore.gen !== old.gen && now.inkStore.counts.wbd_fr_notes === 6
+      && (await inDatabase(page, old.gen)).boards.wbd_fr_notes === 6 && (await inDatabase(page, now.inkStore.gen)).boards.wbd_fr_notes === 6,
+      JSON.stringify([old, now.inkStore]));
+
+    await page.evaluate(() => BAO.app.go('daten'));
+    await page.click('[data-aside] button:has-text("Als Datei sichern")');
+    await page.waitForTimeout(700);
+    const aside = files.length > 1 ? JSON.parse(await files[1]) : null;
+    check('Auch der beiseitegelegte Stand wird mit seinen Strichen zur Datei',
+      !!aside && aside.inkStore === undefined && aside.whiteboards[0].strokes.length === 6);
+    const analysed = files.length > 1
+      ? await page.evaluate((text) => {
+        const data = JSON.parse(text);
+        data.lexemes = [];
+        const found = BAO.backup.analyse(JSON.stringify(data), BAO.store.getState());
+        return { ok: found.ok, strokes: found.incoming ? found.incoming.whiteboards[0].strokes.length : -1 };
+      }, await files[1])
+      : null;
+    check('Eine solche Datei lässt sich unter „Daten“ wieder einlesen', !!analysed && analysed.ok && analysed.strokes === 6,
+      JSON.stringify(analysed));
+
+    // Aufräumen: nur, worauf nichts mehr verweist
+    const swept = await page.evaluate(async () => {
+      BAO.store.timing.cleanupAge = 0;
+      const first = await BAO.store.cleanUp();
+      BAO.storage.listAside().forEach((copy) => BAO.storage.removeAside(copy.key));
+      const second = await BAO.store.cleanUp();
+      return [first, second];
+    });
+    const after = await inDatabase(page, now.inkStore.gen);
+    check('Aufgeräumt wird nur Handschrift, auf die kein abgelegter Stand mehr verweist',
+      swept[0] === 0 && swept[1] === 1 && after.generations === 1 && after.boards.wbd_fr_notes === 6
+      && (await inDatabase(page, old.gen)).rev === null, JSON.stringify([swept, after]));
+    await restartApp(page);
+    check('Danach startet die App ohne Rückfrage – mit allen Strichen',
+      await holdReason(page) === '' && await strokeCount(page, 'wbd_fr_notes') === 6);
+
+    // Eine Datei, die nur den Verweis trägt – so sichert eine ältere Programmdatei den Bestand „unverändert“.
+    const pointer = await storedRaw(page);
+    await page.evaluate(() => {
+      const fresh = BAO.schema.emptyState();
+      BAO.seed.fill(fresh);
+      BAO.store.replaceState(fresh, 'Alles zurückgesetzt');
+    });
+    await settled(page);
+    const readIn = async (text) => {
+      await page.evaluate(() => BAO.app.go('daten'));
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page.click('.dropzone button:has-text("Datei auswählen")')
+      ]);
+      await chooser.setFiles({ name: 'boite-a-oublis_unveraendert.json', mimeType: 'application/json', buffer: Buffer.from(text, 'utf8') });
+      await page.waitForSelector('.modal h2:has-text("Sicherung einlesen")');
+      const hints = await page.locator('.modal__body .note--warn li').allTextContents();
+      await page.click('.modal__foot button:has-text("Wiederherstellen (ersetzen)")');
+      await page.click('.modal__foot button:text-is("Ersetzen")');
+      await page.waitForTimeout(400);
+      await settled(page);
+      return hints;
+    };
+    const hintsHere = await readIn(pointer);
+    check('Eine Datei, die nur auf die Datenbank verweist, bekommt beim Einlesen im selben Browser ihre Striche',
+      !pointer.includes('"points"') && hintsHere.length === 0 && await strokeCount(page, 'wbd_fr_notes') === 6,
+      hintsHere.join(' | ') + ' · ' + await strokeCount(page, 'wbd_fr_notes'));
+    const elsewhere = JSON.parse(pointer);
+    elsewhere.inkStore.gen = 'ink_aus_einem_anderen_browser';
+    const hintsElsewhere = await readIn(JSON.stringify(elsewhere));
+    check('Fehlen die Striche (ein anderer Browser), sagt die App das vor dem Einlesen',
+      hintsElsewhere.some((text) => text.includes('enthält keine Handschrift')) && await strokeCount(page, 'wbd_fr_notes') === 0,
+      hintsElsewhere.join(' | '));
+    check('keine Fehler bei abgelegten Ständen mit Handschrift', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Die Datenbank ist weg, das Dokument noch da
+  {
+    const { context, page, errors, downloads } = await openOwnApp(browser);
+    await settled(page);
+    await addHeavyWhiteboard(page, 40);
+    await drawIn(page, 'wbd_fr_notes', 300);
+    await settled(page);
+    // Die Sicherungsdatei von vorhin – danach geht die Arbeit weiter.
+    const backup = await page.evaluate(() => BAO.backup.serialize(BAO.backup.buildExport(BAO.store.getState())));
+    await addTerm(page, 'NACH-DER-SICHERUNG', true);
+    await drawIn(page, 'wbd_fr_notes', 340);
+    await settled(page);
+    const planted = await storedRaw(page);
+    const wipe = () => page.evaluate(() => new Promise((resolve) => {
+      const request = indexedDB.deleteDatabase('bao.ink');
+      request.onsuccess = request.onerror = request.onblocked = () => resolve();
+    }));
+    await wipe();
+    await restartApp(page);
+    const warning = await page.locator('.modal__body li').allTextContents();
+    check('Fehlt die Datenbank, sagt die App, was fehlt – statt leere Whiteboards stillschweigend zu speichern',
+      await holdReason(page) === 'repaired' && (await dialogTitle(page)).includes('Handschrift ist nicht mehr zu finden')
+      && warning.some((text) => text.includes('47 Striche auf 2 Whiteboards') && text.includes('nicht mehr zu finden'))
+      && await storedRaw(page) === planted && await strokeCount(page, 'wbd_fr_notes') === 0 && await strokeCount(page, 'Groß') === 0,
+      await dialogTitle(page) + ' · ' + warning.join(' | '));
+    await page.screenshot({ path: join(shotDir, 'handschrift-fehlt.png') });
+
+    // Eine Datei, die nicht hilft, ändert nichts.
+    const pick = async (text) => {
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page.click('.modal__foot button:has-text("Handschrift aus einer Sicherungsdatei holen")')
+      ]);
+      await chooser.setFiles({ name: 'sicherung.json', mimeType: 'application/json', buffer: Buffer.from(text, 'utf8') });
+    };
+    await pick(await page.evaluate(() => {
+      const fresh = BAO.schema.emptyState();
+      return BAO.backup.serialize(BAO.backup.buildExport(fresh));
+    }));
+    await page.waitForSelector('.modal h2:has-text("bringt die Handschrift nicht zurück")');
+    await page.click('.modal__foot button:text-is("Verstanden")');
+    await page.waitForTimeout(300);
+    check('Eine Sicherungsdatei ohne die fehlenden Striche wird als solche benannt; es bleibt bei der Rückfrage',
+      await holdReason(page) === 'repaired' && (await dialogTitle(page)).includes('Handschrift ist nicht mehr zu finden')
+      && await storedRaw(page) === planted, await dialogTitle(page));
+
+    await pick(backup);
+    await page.waitForSelector('.modal h2:has-text("Handschrift aus dieser Datei übernehmen?")');
+    const offer = await page.textContent('.modal:has(h2:has-text("Handschrift aus dieser Datei übernehmen?")) .modal__body');
+    await page.click('.modal__foot button:text-is("Übernehmen")');
+    const back = await settled(page);
+    check('Eine Sicherungsdatei bringt die Handschrift zurück – und nur sie: Was seitdem dazukam, bleibt',
+      back && offer.includes('46 Striche für 2 Whiteboards') && await holdReason(page) === '' && await dialogTitle(page) === ''
+      && await strokeCount(page, 'wbd_fr_notes') === 6 && await strokeCount(page, 'Groß') === 40
+      && await hasTerm(page, 'NACH-DER-SICHERUNG'), offer);
+    await restartApp(page);
+    check('Danach startet die App ohne Rückfrage, die Striche liegen wieder in der Datenbank',
+      await holdReason(page) === '' && await strokeCount(page, 'wbd_fr_notes') === 6 && await strokeCount(page, 'Groß') === 40
+      && await page.evaluate(() => BAO.storage.listAside().length) === 1
+      && await page.evaluate(() => BAO.store.storageInfo().ink.place) === 'idb');
+
+    // Der beiseitegelegte Stand verweist auf Striche, die es nicht mehr gibt: Seine Datei sagt das.
+    await page.evaluate(() => BAO.app.go('daten'));
+    await page.click('[data-aside] button:has-text("Als Datei sichern")');
+    await page.waitForTimeout(700);
+    check('Wird ein Stand ohne seine Striche zur Datei, sagt die App das deutlich',
+      downloads.some((name) => /^boite-a-oublis_unveraendert_.+\.json$/.test(name))
+      && await page.locator('.toast:has-text("enthält keine Handschrift")').count() === 1, downloads.join(', '));
+
+    // Noch einmal – diesmal ohne Sicherungsdatei weiter
+    await settled(page);
+    await wipe();
+    await restartApp(page);
+    await page.click('.modal__foot button:has-text("Ohne die Handschrift weiterarbeiten")');
+    const again = await settled(page);
+    await drawIn(page, 'wbd_fr_notes', 300);
+    await settled(page);
+    await restartApp(page);
+    check('Auch ohne Sicherungsdatei geht es weiter: Neue Striche liegen wieder in der Datenbank',
+      again && await holdReason(page) === '' && await strokeCount(page, 'wbd_fr_notes') === 1
+      && await page.evaluate(() => BAO.storage.listAside().length) === 2);
+
+    // Später ist die Sicherungsdatei doch zur Hand. Zusammenführen brächte die Striche nicht zurück –
+    // das leere Whiteboard hier ist nicht älter als das in der Datei. Dafür gibt es den dritten Weg.
+    const offerLater = async () => {
+      await page.evaluate(() => BAO.app.go('daten'));
+      const [chooser] = await Promise.all([
+        page.waitForEvent('filechooser'),
+        page.click('.dropzone button:has-text("Datei auswählen")')
+      ]);
+      await chooser.setFiles({ name: 'sicherung.json', mimeType: 'application/json', buffer: Buffer.from(backup, 'utf8') });
+      await page.waitForSelector('.modal h2:has-text("Sicherung einlesen")');
+      return page.locator('.modal__body [data-ink-only]').allTextContents();
+    };
+    const inkOffer = (await offerLater()).join(' ');
+    await page.waitForTimeout(350);
+    await page.screenshot({ path: join(shotDir, 'handschrift-spaeter-holen.png') });
+    await page.click('.modal__foot button:has-text("Nur die Handschrift übernehmen")');
+    const later = await settled(page);
+    check('Auch später lässt sich nur die Handschrift holen: beim gewöhnlichen Einlesen einer Sicherungsdatei',
+      later && inkOffer.includes('40 Striche für ein Whiteboard, das hier leer ist') && await dialogTitle(page) === ''
+      && await strokeCount(page, 'Groß') === 40 && await strokeCount(page, 'wbd_fr_notes') === 1
+      && await hasTerm(page, 'NACH-DER-SICHERUNG'), inkOffer);
+    await page.evaluate(() => BAO.store.undo());
+    const undone = await strokeCount(page, 'Groß');
+    await page.evaluate(() => BAO.store.redo());
+    await settled(page);
+    await restartApp(page);
+    check('Der Schritt lässt sich rückgängig machen und übersteht den Neustart',
+      undone === 0 && await holdReason(page) === '' && await strokeCount(page, 'Groß') === 40
+      && await strokeCount(page, 'wbd_fr_notes') === 1);
+    const noOffer = await offerLater();
+    check('Fehlt hier nichts, bietet das Einlesen den dritten Weg nicht an',
+      noOffer.length === 0 && await page.locator('.modal__foot button:has-text("Nur die Handschrift")').count() === 0,
+      noOffer.join(' '));
+    await page.click('.modal__foot button:text-is("Abbrechen")');
+    check('keine Fehler bei fehlender Datenbank', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Der Start, solange die Datenbank noch liest – und wenn sie gar nicht antwortet
+  {
+    const { context, page, errors } = await openOwnApp(browser, { slowInkDb: true });
+    await settled(page);
+    await drawIn(page, 'wbd_fr_notes', 300);
+    await page.evaluate(() => {
+      BAO.store.commit('Helligkeit', (draft) => { draft.settings.theme = 'dark'; }, { undoable: false });
+    });
+    await settled(page);
+    const planted = await storedRaw(page);
+    const loading = () => page.evaluate(() => ({
+      ready: !!BAO.store.getState(),
+      theme: document.documentElement.dataset.theme,
+      hint: Array.from(document.querySelectorAll('#view p')).some((p) => p.textContent === 'Der Bestand wird geladen …')
+    }));
+
+    await page.evaluate(() => localStorage.setItem('pruefung.datenbank-ms', '1500'));
+    await page.reload();
+    await page.waitForTimeout(800);
+    const during = await loading();
+    check('Solange die Handschrift gelesen wird, gilt schon die gewählte Helligkeit, und ein Hinweis sagt, worauf die App wartet',
+      !during.ready && during.theme === 'dark' && during.hint, JSON.stringify(during));
+    await appReady(page);
+    await page.waitForTimeout(300);
+    const after = await loading();
+    check('Danach ist der Bestand vollständig da und der Hinweis verschwunden',
+      after.ready && !after.hint && after.theme === 'dark' && await strokeCount(page, 'wbd_fr_notes') === 6
+      && await holdReason(page) === '' && await storedRaw(page) === planted, JSON.stringify(after));
+
+    // Die Datenbank antwortet gar nicht: Nach vier Sekunden geht es ohne sie weiter – mit einer Rückfrage.
+    await page.evaluate(() => localStorage.setItem('pruefung.datenbank-ms', '6000'));
+    await page.reload();
+    await appReady(page);
+    await page.waitForTimeout(400);
+    const warning = await page.locator('.modal__body li').allTextContents();
+    check('Antwortet die Datenbank nicht, hält die App an und sagt, dass die Handschrift gerade nicht lesbar ist',
+      await holdReason(page) === 'repaired' && (await dialogTitle(page)).includes('Handschrift lässt sich gerade nicht lesen')
+      && warning.some((text) => text.includes('lässt sich gerade nicht lesen'))
+      && await page.locator('.modal__foot button:text-is("Neu laden")').count() === 1
+      && await strokeCount(page, 'wbd_fr_notes') === 0 && await storedRaw(page) === planted,
+      await dialogTitle(page) + ' · ' + warning.join(' | '));
+    await page.screenshot({ path: join(shotDir, 'handschrift-nicht-lesbar.png') });
+    await page.click('.modal__foot button:has-text("Erst ansehen")');
+    await drawIn(page, 'wbd_fr_notes', 340);
+    await page.evaluate(() => BAO.store.flush());
+    await page.waitForTimeout(2600);                 // inzwischen meldet sich die Datenbank doch noch
+    check('Bis zur Entscheidung bleibt der abgelegte Bestand unberührt – auch wenn hier weitergezeichnet wird',
+      await storedRaw(page) === planted && await holdReason(page) === 'repaired');
+    await page.evaluate(() => localStorage.removeItem('pruefung.datenbank-ms'));
+    await page.reload();
+    await appReady(page);
+    await page.waitForTimeout(300);
+    check('Ist die Datenbank wieder da, ist nach dem Neuladen alles wie zuvor – kein Strich fehlt',
+      await holdReason(page) === '' && await strokeCount(page, 'wbd_fr_notes') === 6 && await storedRaw(page) === planted
+      && await page.evaluate(() => BAO.store.storageInfo().ink.place) === 'idb');
+    check('keine Fehler bei langsamer und stummer Datenbank', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+  }
+
+  // Ein Browser ohne Datenbank – und ein Bestand aus der bisherigen Programmversion
+  {
+    const { context, page, errors } = await openOwnApp(browser, { inkDb: false });
+    await page.waitForTimeout(600);
+    await addHeavyWhiteboard(page, 300);
+    await drawIn(page, 'wbd_fr_notes', 300);
+    await page.evaluate(() => BAO.store.flush());
+    const inline = await storedDoc(page);
+    await restartApp(page);
+    check('Ohne Datenbank bleibt die Handschrift wie bisher im lokalen Speicher – und übersteht das Neuladen',
+      inline.inkStore === undefined && inline.whiteboards[0].strokes.length === 6 && inline.whiteboards[1].strokes.length === 300
+      && await strokeCount(page, 'wbd_fr_notes') === 6 && await strokeCount(page, 'Groß') === 300
+      && await page.evaluate(() => BAO.store.storageInfo().ink.place) === 'inline' && await holdReason(page) === '');
+    await page.evaluate(() => BAO.app.go('daten'));
+    await page.waitForSelector('[data-ink]');
+    const place = await page.textContent('[data-ink]');
+    check('Unter „Daten“ steht dann der lokale Speicher', /^306 Striche im lokalen Speicher/.test(place), place);
+    check('keine Fehler ohne Datenbank', errors.length === 0, errors.slice(0, 3).join(' | '));
+    await context.close();
+
+    // Genau dieses Dokument, wie es die bisherige Programmversion abgelegt hat (Datenversion 3).
+    inline.schemaVersion = 3;
+    const previous = await openOwnApp(browser, { stored: JSON.stringify(inline) });
+    const moved = await settled(previous.page);
+    const doc = await storedDoc(previous.page);
+    const ink = doc.inkStore ? await inDatabase(previous.page, doc.inkStore.gen) : null;
+    const same = await previous.page.evaluate((before) => {
+      const boards = BAO.store.getState().whiteboards;
+      return boards.length === before.length
+        && boards.every((board, i) => JSON.stringify(board.strokes) === JSON.stringify(before[i].strokes));
+    }, inline.whiteboards);
+    check('Ein Bestand aus der bisherigen Programmversion zieht beim ersten Start um – Strich für Strich unverändert',
+      moved && same && doc.schemaVersion === 4 && !!ink && ink.boards.wbd_fr_notes === 6 && ink.largest <= 64
+      && Object.values(ink.boards).reduce((sum, n) => sum + n, 0) === 306 && await holdReason(previous.page) === '',
+      JSON.stringify([doc.schemaVersion, ink]));
+    check('keine Fehler beim Umzug eines älteren Bestands', previous.errors.length === 0, previous.errors.slice(0, 3).join(' | '));
+    await previous.context.close();
+  }
 }
 
 /* ==========================================================================
@@ -5241,6 +5912,7 @@ const PARTS = [
   ['14m', checkAutoBackup],
   ['14n', checkPalm],
   ['14o', checkWhiteboardBeam],
+  ['14p', checkInkDatabase],
   ['15', checkPortable]
 ];
 

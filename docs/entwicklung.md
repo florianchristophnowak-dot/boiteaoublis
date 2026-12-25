@@ -31,7 +31,9 @@ boite-a-oublis/
 │       │                         lang (Sprache eines Fachs, Artikel und Genus),
 │       │                         selectors, search, csv, backup,
 │       │                         autobackup (Sicherungsdatei von selbst in einen Ordner),
-│       │                         stock (Bestandspflege: wiedererkennen, kopieren, entfernen)
+│       │                         stock (Bestandspflege: wiedererkennen, kopieren, entfernen),
+│       │                         inklayout, inkstore, inkvault (Handschrift in der Datenbank
+│       │                         des Browsers: Aufteilung in Blöcke, Zugriff, Schreibseite)
 │       ├── data/seed.js          Beispieldaten
 │       ├── ui/                   layers (Meldungen und Dialoge ziehen mit ins Vollbild), toast, modal,
 │       │                         components, ipa (Lautschrift-Tastatur),
@@ -70,7 +72,7 @@ boite-a-oublis/
 ```bash
 npm run build               # dist/boite-a-oublis.html neu erzeugen
 npm run check               # Dateien, Syntax, Versionsnummer, Einzeldatei, keine externen Verweise
-npm run test:unit           # die reine Logik prüfen, ohne Browser, in unter einer Sekunde
+npm run test:unit           # die reine Logik prüfen, ohne Browser, in wenigen Sekunden
 npm test                    # dasselbe und danach die Bedienabläufe im Browser (Playwright)
 npm run set-version 1.4.0   # die Versionsnummer an allen Stellen setzen
 npm start                   # lokaler Webserver auf http://localhost:8765/
@@ -90,13 +92,37 @@ dieselbe Einzeldatei, und die Selbstprüfung vergleicht genau das.
 
 ## 2. Zentrale Architekturentscheidungen
 
-**Handschrift liegt im selben Bestand wie alles andere.**
-Die Striche eines Whiteboards sind Vektoren (Punkte mit Druck) im gewöhnlichen Zustand – nicht in einer
-zweiten Speicherschicht. So gelten Export, Import, Zusammenführen, Migration und Rückgängig ohne Sonderfall
-auch für Handschrift. Damit das beim Schreiben nicht bremst, wird je Strich genau einmal gespeichert, die
-Punkte liegen kompakt (Zehntelpixel, Druck in Hundertsteln) und ausgedünnt vor, und die Fläche zeichnet sich
-selbst nach, statt die ganze Ansicht neu aufzubauen. Gezeichnet wird in Weltkoordinaten auf zwei
-übereinanderliegende Leinwände: unten die fertige Tinte, oben nur das, was sich gerade bewegt.
+**Handschrift gehört zum Zustand wie alles andere – nur kopiert wird sie nicht.**
+Die Striche eines Whiteboards sind Vektoren (Punkte mit Druck) und stehen im gewöhnlichen Zustand, unter
+`whiteboards[].strokes`. So gelten Export, Import, Zusammenführen, Migration und Rückgängig ohne Sonderfall
+auch für Handschrift. Anders als der Rest wird sie aber nie als Ganzes kopiert oder neu geschrieben, denn
+ein Strich mehr darf nicht teurer werden, nur weil schon viele da sind:
+
+* **Striche werden geteilt.** Strichlisten und Striche sind eingefroren (`Object.freeze`). Der Zustand, der
+  Entwurf eines Commits und die Momentaufnahmen für „Rückgängig“ zeigen auf dieselben Objekte; eine
+  Momentaufnahme besteht aus dem Bestand ohne Striche als Text und je Whiteboard einem Verweis auf dessen
+  Strichliste. **Wer Striche ändert, setzt deshalb eine neue Liste ein** –
+  `board.strokes = board.strokes.concat([strich])` – und neue Strichobjekte an die Stelle der alten. Ein
+  `push` auf die vorhandene Liste scheitert mit einem Fehler, und das ist Absicht. Die Punktlisten der
+  Striche sind der Kosten wegen nicht eingefroren; sie gelten trotzdem als unveränderlich.
+* **Abgelegt werden sie für sich**, in der Datenbank des Browsers (siehe „Zwei Ablageorte“ weiter unten).
+  Ein Strich mehr schreibt dort einen Block von höchstens 64 Strichen, nicht den Bestand.
+
+Dazu kommt, was schon vorher galt: Die Punkte liegen kompakt (Zehntelpixel, Druck in Hundertsteln) und
+ausgedünnt vor, und die Fläche zeichnet sich selbst nach, statt die ganze Ansicht neu aufzubauen.
+Gezeichnet wird in Weltkoordinaten auf zwei übereinanderliegende Leinwände: unten die fertige Tinte, oben
+nur das, was sich gerade bewegt.
+
+Gemessen in Chromium auf dem Entwicklungsrechner, mit Strichen aus je 60 Punkten; „vorher“ ist der Stand,
+in dem jede Änderung den ganzen Bestand kopierte und neu schrieb:
+
+| Bestand | Stift absetzen | Speichern | Rückgängig | Start |
+|---|---|---|---|---|
+| 4.000 Striche, vorher | 86 ms | 68 ms | 103 ms | – |
+| 4.000 Striche | 0,7 ms | 0,6 ms | 0,7 ms | 0,1 s |
+| 20.000 Striche, vorher | 456 ms | passte nicht in den Speicher | 404 ms | – |
+| 20.000 Striche | 0,8 ms | 1,0 ms | 0,8 ms | 0,3 s |
+| 100.000 Striche | 1,2 ms | 1,3 ms | 1,1 ms | 1,0 s |
 
 **Das Whiteboard im Beamerfenster wird nachgezeichnet, nicht abgefilmt.**
 Das Beamerfenster bekommt zwei eigene Leinwände, und `whiteboard/beam.js` zeichnet darauf in dem Augenblick,
@@ -135,12 +161,73 @@ steht; `npm run check` prüft dasselbe noch einmal.
 **Ein Zustand, eine Schreibstelle.**
 `core/store.js` hält den gesamten Bestand. Änderungen laufen ausschließlich über `commit(label, mutator)`.
 Jeder Commit legt eine Momentaufnahme für „Rückgängig“ an (bis zu 40 Schritte, mit Wiederherstellen) und
-speichert verzögert lokal. Ansichten lesen nur und zeichnen sich nach jeder Änderung neu.
+speichert verzögert lokal. Ansichten lesen nur und zeichnen sich nach jeder Änderung neu. Der Mutator
+bekommt einen Entwurf, den er frei ändern darf – mit der einen Ausnahme der Strichlisten (siehe oben).
 
-**Speicherung über `localStorage`, nicht IndexedDB.**
-Textdaten in dieser Größenordnung passen bequem hinein, das Format ist portabel, und – entscheidend –
-`localStorage` funktioniert beim Start über `file://` zuverlässig, IndexedDB nicht überall. Fällt die
-Speicherung aus, arbeitet die App weiter und weist sichtbar auf den Nur-Sitzung-Betrieb hin.
+**Zwei Ablageorte: das Dokument im `localStorage`, die Striche in IndexedDB.**
+Der Bestand ohne Handschrift ist Text in einer Größe, die bequem in den `localStorage` passt. Das Format
+ist portabel, der Speicher funktioniert beim Start über `file://` zuverlässig, und er lässt sich in einem
+Zug lesen und schreiben – auch noch in dem Augenblick, in dem das Fenster schließt. Fällt er aus, arbeitet
+die App weiter und weist sichtbar auf den Nur-Sitzung-Betrieb hin.
+
+Für Handschrift reicht er nicht: Bei rund 4.000 Strichen war er voll. Die Striche liegen deshalb in der
+Datenbank `bao.ink` (IndexedDB), je Whiteboard in Blöcken (`core/inklayout.js` teilt auf,
+`core/inkstore.js` spricht mit der Datenbank, `core/inkvault.js` ist die Schreibseite eines Fensters). Das
+Dokument trägt an ihrer Stelle einen Verweis `"inkStore": { gen, rev, counts }`; den Aufbau beschreibt die
+[Referenz des Datenmodells](datenmodell.md).
+
+Zwei Speicher lassen sich nicht in einem Zug schreiben. Was sie zusammenhält:
+
+* **Erst die Striche, dann das Dokument.** Das Dokument nennt nur Handschrift, deren Ankunft die Datenbank
+  bestätigt hat – ohne Ausnahme. Schließt das Fenster, während ein Strich noch unterwegs ist, wird das
+  Dokument mit dem zuletzt bestätigten Verweis abgelegt. Ist die Datenbank beim Lesen weiter als das
+  Dokument, zählt ihr Stand: Der Strich ist dann angekommen, nur der Verweis hing nach.
+* **Generation und Stand.** Eine *Generation* (`gen`) ist ein in sich geschlossener Satz Handschrift, ihr
+  *Stand* (`rev`) zählt die Schreibaktionen. Jede Aktion ist eine Transaktion, die zuerst prüft, ob die
+  Datenbank noch auf dem Stand ist, auf dem sie aufbaut. Hat ein anderes Fenster dazwischen geschrieben,
+  scheitert sie als Ganzes, und es greift, was für zwei Fenster ohnehin gilt: den anderen Stand übernehmen
+  oder, bei eigenen offenen Änderungen, zur Wahl stellen.
+* **Ersetzen heißt: neue Generation.** Wiederherstellen, Zusammenführen, Zurücksetzen, der Stand eines
+  anderen Fensters, ein Fehlschlag der Datenbank und der Umzug eines älteren Bestands beginnen eine neue
+  Generation. Die
+  bisherige bleibt unberührt liegen, denn auf sie zeigen die Sicherheitskopie und die beiseitegelegten
+  Stände, die ebenfalls nur einen Verweis tragen. Generationen, auf die nichts mehr zeigt, räumt die App
+  kurz nach dem Start weg, sofern sie zehn Minuten lang nicht beschrieben wurden.
+* **Fehlt beim Lesen etwas, wird es gesagt.** Die Strichzahlen im Verweis (`counts`) sind die Kontrolle.
+  Antwortet die Datenbank nicht oder fehlen Striche, hält der Speicher an, statt Whiteboards
+  stillschweigend leer zu zeigen; `BAO.store.hold()` nennt unter `ink`, was los ist. Die Oberfläche hat
+  dafür zwei eigene Rückfragen, und die zweite holt die Handschrift aus einer Sicherungsdatei zurück
+  (`backup.inkFrom`). Denselben Weg bietet das gewöhnliche Einlesen an, wenn die Datei Striche für
+  Whiteboards enthält, die hier leer sind – Zusammenführen brächte sie nicht zurück, solange das leere
+  Whiteboard nicht das ältere ist.
+* **Rückfall.** Gibt es keine Datenbank – ein Browser kann sie beim Start über `file://` oder im privaten
+  Fenster verweigern –, stehen die Striche wie früher im Dokument, mit der alten Grenze. Dasselbe gilt,
+  wenn die Datenbank zweimal nacheinander nichts annimmt. Ein Dokument mit Strichen zieht um, sobald es
+  wieder eine Datenbank gibt: erst alle Striche in eine neue Generation, und nur wenn das gelungen ist,
+  das Dokument ohne sie.
+
+Bewusst in Kauf genommen:
+
+* **Alle Striche stehen im Arbeitsspeicher.** Das hält Zeichnen, Export und Zusammenführen einfach.
+  20.000 Striche belegen knapp 60 MB, 100.000 gut 270 MB. Die Grenze ist damit der Arbeitsspeicher des
+  Geräts und nicht mehr der Speicher des Browsers.
+* **Der Start wartet auf die Datenbank.** `BAO.store.init()` liefert `null`, solange die Handschrift
+  geladen wird, und `BAO.store.whenReady(fn)` meldet, wann der Bestand steht. Helligkeit und Breite der
+  Navigation gelten schon vorher (`loadingSettings()`), damit nichts aufblitzt; dauert es länger als 0,4
+  Sekunden, steht da, worauf die App wartet.
+* **Der Browser darf die Datenbank räumen**, wenn der Platz auf dem Gerät knapp wird. Die App bittet nach
+  dem Umzug um dauerhaften Speicher (`navigator.storage.persist()`), erzwingen kann sie ihn nicht. In
+  Firefox unterbleibt die Bitte: Dort wäre sie eine Rückfrage an die Lehrkraft, die beim Start niemand
+  einordnen kann. Für den Fall, dass die Datenbank verloren geht, gibt es die eigene Rückfrage und den Weg
+  zurück über die Sicherungsdatei.
+* **Datenversion 4 ohne Änderung am Zustand.** Der Schritt von 3 auf 4 tut nichts. Die höhere Nummer
+  verhindert allein, dass eine ältere Programmdatei ein Dokument ohne Striche für einen Bestand mit leeren
+  Whiteboards hält und ihn so wieder ablegt. Sie öffnet ihn nur zum Ansehen. Die Kehrseite: Auch eine
+  Sicherungsdatei aus dieser Version liest eine ältere Programmdatei nicht mehr ein.
+* **Die Sicherungsdatei wächst mit**, um rund 1,2 kB je Strich: 24 MB bei 20.000 Strichen. Die
+  selbsttätige Sicherung baut den Text deshalb in kleinen Schritten und reicht ihn in Stücken weiter
+  (`backup.serializeInto`); die App steht dabei höchstens 24 Millisekunden am Stück still statt 0,6
+  Sekunden. Der Export von Hand entsteht weiterhin in einem Zug.
 
 **Die Tafel benutzt dieselben Daten wie alles andere.**
 Ein Element der Tafel ist ein Verweis auf einen Eintrag des Bestands, ergänzt um Position und Größe. Ein
@@ -180,8 +267,8 @@ Systemschriften. `npm run check` prüft das automatisch.
 
 ```bash
 npm run check       # ohne Browser: Dateien, Syntax, Versionsnummer, Einzeldatei, keine externen Verweise
-npm run test:unit   # ohne Browser: die reine Logik, in unter einer Sekunde
-npm test            # die schnellen Tests und danach mehr als 500 Prüfungen im Browser
+npm run test:unit   # ohne Browser: die reine Logik, in wenigen Sekunden
+npm test            # die schnellen Tests und danach mehr als 600 Prüfungen im Browser
 npm test -- 14l 14m # die schnellen Tests und nur die genannten Abschnitte des Browserlaufs
 ```
 
@@ -195,6 +282,12 @@ Zusammenführen, den Speicher mit seinen Zusagen (unlesbarer, reparierter und ne
 voller Speicher, Rückgängig), die Geometrie der Handschrift und das vollständige Entfernen von Lerngruppen
 und Fächern. Sie sind das Netz für Änderungen am Kern: Ein Fehler dort zeigt sich in Sekunden statt erst
 nach dem langen Browserlauf.
+
+Für die Handschrift in der Datenbank gibt es dort eine Nachbildung (`memoryInk()` in `tests/unit/setup.mjs`):
+Sie verhält sich wie `core/inkstore.js`, lässt sich aber anhalten, zum Scheitern bringen und von zwei
+nachgebildeten Fenstern zugleich benutzen. So lassen sich die Reihenfolgen prüfen, auf die es ankommt und
+die im Browser kaum gezielt herzustellen sind: Das Fenster schließt, während ein Strich unterwegs ist; zwei
+Fenster schreiben an derselben Handschrift; die Datenbank ist weiter oder weniger weit als das Dokument.
 
 **Der Browserlauf** (`tests/e2e.mjs`) öffnet die App als Datei (`file://`) – genau so, wie sie im Unterricht
 gestartet wird – und prüft unter anderem: Beispieldaten und getrennte Fächer, Anlegen von Lerngruppen, Reihen, Einträgen und
@@ -231,6 +324,14 @@ Der Abschnitt zur Sicherung in einen Ordner läuft als einziger über eine http-
 Ordner im privaten Dateisystem des Browsers, und das gibt es nur dort. Geprüft werden das Schreiben nach
 einer Änderung, die Tagesdateien samt Aufräumen, der Neustart mit und ohne Freigabe, Fehler beim Schreiben
 und dass ein angehaltener Bestand nichts überschreibt.
+Der Abschnitt zur Handschrift in der Datenbank arbeitet mit der echten IndexedDB des Browsers: der erste
+Start und der Umzug eines älteren Bestands, Zeichnen, Rückgängig und Neustart, 2.700 und 12.000 Striche
+(mehr, als je in den lokalen Speicher passten), Sicherheitskopie und beiseitegelegte Stände, zwei Fenster
+samt Rückfrage und Zusammenführen, das Aufräumen alter Generationen und die verlorene Datenbank samt
+Zurückholen aus einer Sicherungsdatei, sofort oder später. `openOwnApp` kennt dafür drei Schalter: `inkDb: false` nimmt dem
+Browser die Datenbank (so laufen die Abschnitte zum vollen Speicher, die den Rückfall brauchen),
+`slowInkDb: true` lässt sie verzögert oder gar nicht antworten, und `stored` legt vor dem Start ein
+Dokument in den lokalen Speicher.
 Ein eigener Abschnitt prüft dieselben Abläufe zusätzlich in der portablen
 Einzeldatei `dist/boite-a-oublis.html` – dort lief einmal ein Einbettungsfehler auf, den der Quelltext
 nicht hatte. Bildschirmfotos landen in `tests/output/`.
@@ -240,6 +341,7 @@ nicht in der abgespeckten „Headless Shell“, die Playwright sonst nimmt. Mit
 `BAO_CHROMIUM=/pfad/zu/chrome npm run test:e2e` läuft derselbe Durchlauf in einem anderen Chromium. Jeder
 Abschnitt beginnt in einem frischen privaten Fenster; nur der Abschnitt zur Sicherung in einen Ordner
 benutzt ein richtiges Profil, weil sich der Browser einen Ordner nur dort verlässlich merkt. Firefox und
-Safari sind nicht Teil des Testlaufs;
-ebenso wenig lässt sich automatisch prüfen, was nur am Gerät zu sehen ist: der echte Stift, die aufgelegte
-Hand, der Ordnerdialog des Browsers und der Beamer.
+Safari sind nicht Teil des Testlaufs – offen ist dort auch, ob sie die Datenbank beim Start per Doppelklick
+überhaupt hergeben; wenn nicht, greift der Rückfall. Ebenso wenig lässt sich automatisch prüfen, was nur am
+Gerät zu sehen ist: der echte Stift, die aufgelegte Hand, der Ordnerdialog des Browsers, der Beamer und ein
+Browser, der seine Datenbank bei knappem Platz wirklich räumt.

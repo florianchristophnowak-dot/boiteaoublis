@@ -55,6 +55,17 @@
         if (!state.settings.whiteboard || typeof state.settings.whiteboard !== 'object') state.settings.whiteboard = {};
         return state;
       }
+    },
+    {
+      to: 4,
+      describe: 'Handschrift darf in der Datenbank des Browsers liegen',
+      run: function (state) {
+        // Am Bestand selbst ändert sich nichts. Die neue Datenversion sorgt
+        // dafür, dass ältere Programmdateien einen Bestand, dessen Striche
+        // außerhalb des Dokuments liegen (core/inkstore.js), nur lesend
+        // öffnen, statt ihn ohne die Striche neu abzulegen.
+        return state;
+      }
     }
   ];
 

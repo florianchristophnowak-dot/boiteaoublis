@@ -63,6 +63,26 @@ test('Prüfung: auch der bloße Bestand ohne Umschlag wird angenommen', () => {
   assert.equal(result.incoming.lexemes.length, 1);
 });
 
+test('Prüfung: Trägt eine Datei nur den Verweis auf die Datenbank eines Browsers, wird das gesagt', () => {
+  const state = stateWith((draft) => {
+    draft.lexemes.push(schema.makeLexeme({ term: 'x' }));
+    draft.whiteboards.push(schema.makeWhiteboard({ title: 'Tafel' }));
+  });
+  // So liegt der Bestand im lokalen Speicher, wenn die Striche in der Datenbank stehen.
+  const stored = JSON.parse(JSON.stringify(state));
+  const id = stored.whiteboards[0].id;
+  delete stored.whiteboards[0].strokes;
+  stored.inkStore = { gen: 'ink_abc', rev: 7, counts: { [id]: 12 } };
+  const result = backup.analyse(JSON.stringify(stored), schema.emptyState());
+  assert.equal(result.ok, true);
+  assert.match(result.warnings[0], /enthält keine Handschrift/);
+  assert.equal(result.incoming.inkStore, undefined, 'der Verweis gerät nicht in den Bestand');
+  assert.equal(result.incoming.whiteboards[0].strokes.length, 0);
+  assert.equal(result.incoming.lexemes.length, 1);
+  // Eine gewöhnliche Sicherungsdatei bekommt den Hinweis nicht.
+  assert.equal(backup.analyse(backup.serialize(backup.buildExport(state)), schema.emptyState()).warnings.length, 0);
+});
+
 test('Prüfung: fremde und kaputte Dateien werden mit Begründung abgelehnt', () => {
   const broken = backup.analyse('{"kind": "boite', schema.emptyState());
   assert.equal(broken.ok, false);
@@ -143,4 +163,78 @@ test('Erinnerung: fällig erst nach einer Woche ungesicherter Änderungen', () =
   assert.deepEqual([saved.never, saved.dirty, saved.ageDays, saved.due], [false, false, 19, false]);
   assert.equal(backup.statusLabel(backup.status({ meta: {} }, now)), 'Noch nichts zu sichern');
   assert.equal(backup.statusLabel(backup.status({ meta: { unsavedSince: now } }, now)), 'Noch keine Sicherungsdatei');
+});
+
+/** Ein Bestand mit drei Whiteboards: ohne Striche, mit einem Stempel, mit viel Handschrift. */
+function inkState() {
+  return stateWith((draft) => {
+    draft.lexemes.push(schema.makeLexeme({ term: 'Text mit @@ink:0@@, „Anführungszeichen“ und "strokes": [' }));
+    const empty = schema.makeWhiteboard({ title: 'leer' });
+    const one = schema.makeWhiteboard({ title: 'ein Stempel' });
+    one.strokes.push(schema.makeStroke({ tool: 'stamp', variant: 'check', color: 'red', x: 12, y: 30, size: 30 }));
+    const many = schema.makeWhiteboard({ title: 'viel Handschrift' });
+    for (let s = 0; s < 150; s++) {
+      const points = [];
+      for (let p = 0; p < 20; p++) points.push(s + p * 1.5, 40 + Math.round(Math.sin(p) * 100) / 10, 0.5);
+      many.strokes.push(schema.makeStroke({ tool: 'pen', points }));
+    }
+    draft.whiteboards.push(empty, one, many);
+  });
+}
+
+test('Sicherungsdatei ohne Kopie: Der Umschlag teilt sich den Bestand und ändert ihn nicht', () => {
+  const state = inkState();
+  const before = JSON.stringify(state);
+  const payload = backup.exportFrame(state);
+  assert.equal(payload.data.whiteboards, state.whiteboards, 'keine Kopie der Handschrift');
+  assert.equal(payload.data.meta.lastBackupAt, payload.exportedAt);
+  assert.equal(payload.data.meta.unsavedSince, '');
+  assert.equal(JSON.stringify(state), before, 'der Bestand selbst bleibt, wie er war');
+  // Derselbe Text wie auf dem bisherigen Weg über eine vollständige Kopie
+  const classic = backup.buildExport(state);
+  classic.exportedAt = payload.exportedAt;
+  classic.data.meta = Object.assign({}, classic.data.meta, { lastBackupAt: payload.exportedAt, unsavedSince: '' });
+  assert.equal(backup.serialize(payload), backup.serialize(classic));
+  assert.equal(backup.analyse(backup.serialize(payload), schema.emptyState()).incoming.whiteboards[2].strokes.length, 150);
+});
+
+test('Sicherung in Stücken: Zeichen für Zeichen derselbe Text wie am Stück', async () => {
+  const payload = backup.exportFrame(inkState());
+  const whole = backup.serialize(payload);
+  const runs = [];
+  for (const options of [{ budget: 1e-9, chunk: 64 }, { budget: 50, chunk: 1 << 20 }, {}]) {
+    const chunks = [];
+    const length = await backup.serializeInto(payload, (chunk) => {
+      chunks.push(chunk);
+      return new Promise((resolve) => setTimeout(resolve, 0));   // eine Datei nimmt die Stücke auch nicht sofort
+    }, options);
+    assert.equal(chunks.join(''), whole);
+    assert.equal(length, whole.length);
+    runs.push(chunks.length);
+  }
+  assert.ok(runs[0] > 150, 'mit winzigem Zeitrahmen ein Strich je Durchgang: ' + runs[0] + ' Stücke');
+  assert.equal(runs[1], 1, 'mit großzügigem Rahmen ein einziges Stück');
+});
+
+test('Sicherung in Stücken: Was währenddessen gezeichnet wird, verfälscht die Datei nicht', async () => {
+  const app = loadApp({ quiet: true });
+  app.store.init({ seed: false });
+  app.store.replaceState(inkState(), 'Bestand eingelesen');
+  const id = app.store.getState().whiteboards[2].id;
+  const payload = app.backup.exportFrame(app.store.getState());
+  const whole = app.backup.serialize(payload);
+  const chunks = [];
+  let drawn = 0;
+  await app.backup.serializeInto(payload, (chunk) => {
+    chunks.push(chunk);
+    // Mitten im Schreiben der Datei kommt ein Strich dazu.
+    app.store.commit('Strich gezeichnet', (draft) => {
+      const board = draft.whiteboards.find((item) => item.id === id);
+      board.strokes = board.strokes.concat([app.schema.makeStroke({ tool: 'pen', points: [1, 2, 0.5, 3, 4, 0.5] })]);
+    });
+    drawn += 1;
+  }, { budget: 1e-9, chunk: 256 });
+  assert.ok(drawn > 20, String(drawn));
+  assert.equal(chunks.join(''), whole, 'die Datei zeigt den Stand vom Beginn');
+  assert.equal(app.store.getState().whiteboards[2].strokes.length, 150 + drawn);
 });

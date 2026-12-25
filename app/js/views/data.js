@@ -140,16 +140,44 @@
         })));
   }
 
-  /** Wie voll ist der Speicher des Browsers? Handschrift braucht am meisten Platz. */
+  /**
+   * Wie voll ist der lokale Speicher des Browsers? Liegt die Handschrift
+   * dort (ein Browser ohne Datenbank), braucht sie am meisten Platz.
+   */
   function usageNote(storage) {
     var usage = storage.usage;
     if (!usage || !storage.available) return null;
     var percent = Math.round(usage.share * 100);
     if (usage.share < 0.6) return null;
+    var inline = !storage.ink || storage.ink.place !== 'idb';
     return h('div.note' + (usage.share >= 0.8 ? '.note--warn' : ''), { dataset: { usage: String(percent) } },
       h('strong', { text: 'Der Speicher des Browsers ist zu etwa ' + percent + ' % gefüllt. ' }),
-      'Am meisten Platz brauchen Whiteboards mit viel Handschrift. Eine Sicherungsdatei erstellen und danach '
-        + 'nicht mehr benötigte Whiteboards löschen schafft Luft.');
+      inline
+        ? 'Am meisten Platz brauchen Whiteboards mit viel Handschrift. Eine Sicherungsdatei erstellen und danach '
+          + 'nicht mehr benötigte Whiteboards löschen schafft Luft.'
+        : 'Die Handschrift zählt hier nicht mit – sie liegt in der Datenbank des Browsers. Eine Sicherungsdatei '
+          + 'erstellen und danach nicht mehr Benötigtes löschen schafft Luft.');
+  }
+
+  /** Wo die Handschrift liegt und wie viel es ist – für die Programminformationen. */
+  function inkPlace(storage) {
+    var ink = storage.ink || { place: 'inline', strokes: 0 };
+    var count = ink.strokes.toLocaleString('de-DE') + ' ' + util.plural(ink.strokes, 'Strich', 'Striche');
+    if (ink.place !== 'idb') {
+      return h('span', { dataset: { ink: 'inline' } },
+        count + ' im lokalen Speicher' + (ink.moving ? ' – zieht gerade in die Datenbank des Browsers um' : ''));
+    }
+    var size = h('span');
+    // Wie viel Platz der Browser dafür hergibt, sagt er nur auf Nachfrage.
+    BAO.inkStore.estimate().then(function (estimate) {
+      if (!estimate || !estimate.quota) return;
+      var megabytes = estimate.usage / (1024 * 1024);
+      var used = megabytes < 10 ? (Math.round(megabytes * 10) / 10).toLocaleString('de-DE') : Math.round(megabytes).toLocaleString('de-DE');
+      var room = estimate.quota / (1024 * 1024 * 1024);
+      size.textContent = ' – belegt sind rund ' + used + ' MB, der Browser gibt bis zu '
+        + (room >= 10 ? Math.round(room) : Math.round(room * 10) / 10).toLocaleString('de-DE') + ' GB';
+    });
+    return h('span', { dataset: { ink: 'idb' } }, count + ' in der Datenbank des Browsers (IndexedDB)', size);
   }
 
   /* --- Beiseitegelegte Stände --------------------------------------------------------- */
@@ -254,11 +282,35 @@
     );
   }
 
+  /** „46 Striche für 2 Whiteboards“ – found: das Ergebnis von backup.inkFrom. */
+  function inkSummary(found) {
+    return found.strokes.toLocaleString('de-DE') + ' ' + util.plural(found.strokes, 'Strich', 'Striche')
+      + ' für ' + (found.boards === 1 ? 'ein Whiteboard' : found.boards + ' Whiteboards');
+  }
+
+  /** Setzt die Striche aus einer Datei in die betroffenen Whiteboards ein – und sonst nichts. */
+  function takeInk(found) {
+    // Erst jetzt endet ein Anhalten: Der unveränderte Stand wandert beiseite, und es wird wieder gespeichert.
+    if (BAO.store.hold()) BAO.store.resolveHold();
+    BAO.store.commit('Handschrift aus Sicherungsdatei übernommen', function (draft) {
+      draft.whiteboards.forEach(function (wb) {
+        if (found.ink[wb.id]) wb.strokes = found.ink[wb.id];
+      });
+    });
+  }
+
   function showImportDialog(result) {
     var state = BAO.store.getState();
     var incoming = result.incoming;
     var before = BAO.backup.counts(state);
     var after = BAO.backup.counts(incoming);
+
+    // Whiteboards, die hier leer sind und in der Datei nicht – etwa, nachdem der Browser seine Datenbank
+    // geleert hat. Zusammenführen brächte ihre Striche nicht zurück, solange der Stand hier nicht älter
+    // ist. Dafür gibt es den dritten Weg: nur die Handschrift.
+    var held = BAO.store.hold();
+    var inkOnly = (!held || held.reason === 'repaired') ? BAO.backup.inkFrom(state, incoming) : null;
+    if (inkOnly && !inkOnly.strokes) inkOnly = null;
 
     var table = h('table.mini', {},
       h('thead', {}, h('tr', {},
@@ -289,6 +341,13 @@
           ? h('div.note.note--warn', {}, h('strong', { text: 'Hinweise beim Prüfen:' }),
             h('ul', {}, result.warnings.slice(0, 6).map(function (w) { return h('li', { text: w }); })))
           : null,
+        inkOnly
+          ? h('div.note', { dataset: { inkOnly: String(inkOnly.strokes) } },
+            h('strong', { text: 'Leere Whiteboards: ' }),
+            'Die Datei enthält ' + inkSummary(inkOnly) + ', '
+              + (inkOnly.boards === 1 ? 'das hier leer ist' : 'die hier leer sind')
+              + '. „Nur die Handschrift übernehmen“ setzt allein diese Striche ein – alles andere bleibt, wie es jetzt ist.')
+          : null,
         h('div.stack.stack--tight', {},
           h('strong', { text: 'Wie sollen die Daten übernommen werden?' }),
           h('div.note', {
@@ -299,7 +358,15 @@
         )
       ),
       actions: [
-        { label: 'Abbrechen', value: null, kind: 'ghost' },
+        { label: 'Abbrechen', value: null, kind: 'ghost' }
+      ].concat(inkOnly ? [{
+        label: 'Nur die Handschrift übernehmen',
+        onSelect: function () {
+          takeInk(inkOnly);
+          BAO.toast.undoable('Handschrift übernommen: ' + inkSummary(inkOnly) + '.', { timeout: 12000 });
+          return true;
+        }
+      }] : [], [
         {
           label: 'Zusammenführen', kind: 'primary',
           onSelect: function () {
@@ -328,7 +395,7 @@
             });
           }
         }
-      ]
+      ])
     });
   }
 
@@ -353,9 +420,22 @@
     BAO.store.replaceState(incoming, 'Sicherung wiederhergestellt');
   }
 
+  /**
+   * Eine „unverändert“ gesicherte Datei kann statt der Striche nur den
+   * Verweis auf die Datenbank dieses Browsers tragen – etwa, wenn eine ältere
+   * Programmdatei sie geschrieben hat. Liegen die Striche hier noch, kommen
+   * sie dazu. Sonst bleibt der Text, wie er ist, und die Prüfung der Datei
+   * sagt, was fehlt.
+   */
+  function withLocalInk(text) {
+    return BAO.store.completeRaw(text).then(function (complete) {
+      return complete.ink === 'ok' ? complete.text : text;
+    }, function () { return text; });
+  }
+
   function handleBackupFile(file) {
     if (!file) return;
-    util.readFileAsText(file).then(function (text) {
+    util.readFileAsText(file).then(withLocalInk).then(function (text) {
       var result = BAO.backup.analyse(text, BAO.store.getState());
       if (!result.ok) { showRejectedFile(result); return; }
       showImportDialog(result);
@@ -372,7 +452,7 @@
    */
   function restoreBackupFile(file) {
     if (!file) return Promise.resolve(false);
-    return util.readFileAsText(file).then(function (text) {
+    return util.readFileAsText(file).then(withLocalInk).then(function (text) {
       var result = BAO.backup.analyse(text, BAO.store.getState());
       if (!result.ok) { showRejectedFile(result); return false; }
       var content = BAO.stock.describeContent(Object.assign({}, result.meta.counts, { units: 0 }));
@@ -380,12 +460,57 @@
         title: 'Diese Sicherungsdatei einlesen?',
         text: (result.meta.exportedAt ? 'Erstellt am ' + util.formatDateTime(result.meta.exportedAt) + '. ' : '')
           + (content ? 'Sie enthält: ' + content + '.' : 'Sie enthält noch keine eigenen Inhalte.'),
-        detail: 'Der Inhalt der Datei wird zum Bestand dieser App.',
+        detail: 'Der Inhalt der Datei wird zum Bestand dieser App.'
+          + (result.warnings.length ? ' Hinweis beim Prüfen: ' + result.warnings[0] : ''),
         confirmLabel: 'Einlesen'
       }).then(function (confirmed) {
         if (!confirmed) return false;
         restoreIncoming(result);
         BAO.toast.ok('Bestand aus der Sicherungsdatei wiederhergestellt.', { timeout: 7000 });
+        return true;
+      });
+    }).catch(function (err) {
+      BAO.toast.error('Die Datei konnte nicht gelesen werden: ' + err.message);
+      return false;
+    });
+  }
+
+  /**
+   * Holt nur die Handschrift aus einer Sicherungsdatei – für Whiteboards,
+   * deren Striche in der Datenbank des Browsers nicht mehr zu finden sind.
+   * Alles andere im Bestand bleibt, wie es ist.
+   * @returns {Promise<boolean>} true, wenn Striche übernommen wurden
+   */
+  function restoreInkFromFile(file) {
+    if (!file) return Promise.resolve(false);
+    return util.readFileAsText(file).then(withLocalInk).then(function (text) {
+      var result = BAO.backup.analyse(text, BAO.store.getState());
+      if (!result.ok) { showRejectedFile(result); return false; }
+      var held = BAO.store.hold();
+      var found = BAO.backup.inkFrom(BAO.store.getState(), result.incoming, held ? held.inkLost : null);
+      if (!found.strokes) {
+        return BAO.modal.open({
+          title: 'Diese Datei bringt die Handschrift nicht zurück',
+          width: '520px',
+          body: h('div.stack', {},
+            h('p', { text: 'Sie enthält keine Striche für die betroffenen Whiteboards. Der Bestand wurde nicht verändert.' }),
+            h('p.hint', { text: 'Vielleicht gibt es eine jüngere Sicherungsdatei – etwa im Ordner, in den die App von selbst sichert.' })),
+          actions: [{ label: 'Verstanden', value: null, kind: 'primary' }]
+        }).then(function () { return false; });
+      }
+      var summary = inkSummary(found);
+      return BAO.modal.confirm({
+        title: 'Handschrift aus dieser Datei übernehmen?',
+        text: (result.meta.exportedAt ? 'Erstellt am ' + util.formatDateTime(result.meta.exportedAt) + '. ' : '')
+          + 'Sie enthält ' + summary + '.'
+          + (found.missing ? ' Für ' + (found.missing === 1 ? 'ein Whiteboard' : found.missing + ' Whiteboards')
+            + ' hat sie keine Striche.' : ''),
+        detail: 'Übernommen wird nur die Handschrift. Alles andere bleibt, wie es jetzt ist.',
+        confirmLabel: 'Übernehmen'
+      }).then(function (confirmed) {
+        if (!confirmed) return false;
+        takeInk(found);
+        BAO.toast.ok('Handschrift übernommen: ' + summary + '.', { timeout: 8000 });
         return true;
       });
     }).catch(function (err) {
@@ -789,10 +914,27 @@
                     text: 'Der jetzige Bestand wird durch den Stand vom ' + util.formatDateTime(safety.savedAt) + ' ersetzt.',
                     confirmLabel: 'Wiederherstellen', danger: true
                   }).then(function (confirmed) {
-                    if (!confirmed) return;
-                    var checked = schema.validateState(safety.state);
+                    if (!confirmed) return null;
+                    // Die Handschrift der Sicherheitskopie liegt in der Datenbank des Browsers.
+                    return BAO.store.safetyCopy();
+                  }).then(function (copy) {
+                    if (!copy || !copy.state) return;
+                    if (copy.ink === 'unavailable') {
+                      // Wiederherstellen würde die Kopie ersetzen – und ihre Striche wären dann für immer verwaist.
+                      BAO.toast.error('Die Handschrift der Sicherheitskopie liegt in der Datenbank des Browsers, und '
+                        + 'die lässt sich gerade nicht lesen. Es wurde nichts geändert. Oft hilft es, alle Fenster der '
+                        + 'App zu schließen und sie neu zu öffnen.', { timeout: 0 });
+                      return;
+                    }
+                    var checked = schema.validateState(copy.state);
                     BAO.store.replaceState(checked.state, 'Sicherheitskopie wiederhergestellt');
-                    BAO.toast.undoable('Sicherheitskopie wiederhergestellt.');
+                    if (copy.ink && copy.ink !== 'ok') {
+                      BAO.toast.error('Sicherheitskopie wiederhergestellt – ihre Handschrift war in der Datenbank des '
+                        + 'Browsers aber nicht mehr ' + (copy.ink === 'behind' ? 'vollständig ' : '') + 'zu finden. '
+                        + '„Rückgängig“ holt den Stand von eben zurück.', { timeout: 0 });
+                    } else {
+                      BAO.toast.undoable('Sicherheitskopie wiederhergestellt.');
+                    }
                   });
                 }
               }))
@@ -840,6 +982,7 @@
                 + (storage.usage ? ' – rund ' + Math.max(1, Math.round(storage.usage.share * 100)) + ' % des üblichen Platzes' : '')
               : 'nicht verfügbar – bitte regelmäßig exportieren'
           }),
+          h('dt', { text: 'Handschrift' }), h('dd', {}, inkPlace(storage)),
           h('dt', { text: 'Zuletzt gespeichert' }), h('dd', { text: util.formatDateTime(storage.savedAt) || '–' }),
           h('dt', { text: 'Datenschutz' }), h('dd', {
             text: 'Keine Konten, keine Server, keine Übertragung. Alles bleibt auf diesem Rechner.'
@@ -879,7 +1022,7 @@
 
   BAO.views = BAO.views || {};
   BAO.views.data = {
-    render: render, exportAll: exportAll, removeSamples: removeSamples,
+    render: render, exportAll: exportAll, removeSamples: removeSamples, restoreInkFromFile: restoreInkFromFile,
     handleBackupFile: handleBackupFile, restoreBackupFile: restoreBackupFile, handleCsvFile: handleCsvFile
   };
 })(window.BAO = window.BAO || {});

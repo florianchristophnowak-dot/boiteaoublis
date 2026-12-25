@@ -180,11 +180,13 @@
   }
 
   function addStroke(whiteboardId, stroke) {
-    return mutate(whiteboardId, 'Strich gezeichnet', function (board) { board.strokes.push(stroke); });
+    // Eine neue Liste statt push(): Die bisherige gehört auch den Momentaufnahmen (core/store.js).
+    return mutate(whiteboardId, 'Strich gezeichnet', function (board) { board.strokes = board.strokes.concat([stroke]); });
   }
 
   function replaceStrokes(whiteboardId, strokes, label) {
-    return mutate(whiteboardId, label || 'Striche geändert', function (board) { board.strokes = util.clone(strokes); });
+    // Unveränderte Striche bleiben dieselben Objekte – so erkennt der Speicher, was neu ist.
+    return mutate(whiteboardId, label || 'Striche geändert', function (board) { board.strokes = strokes.slice(); });
   }
 
   function setView(whiteboardId, view) {
