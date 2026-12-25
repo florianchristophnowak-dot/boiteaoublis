@@ -879,7 +879,8 @@
       } else {
         label.textContent = trouble[detail.kind] || detail.message || 'Speicherung nicht möglich';
       }
-      label.title = detail.message || '';
+      // Auf schmalen Bildschirmen endet der Text mit „…“ – der Tooltip nennt ihn ganz.
+      label.title = detail.message || label.textContent;
     });
   }
 

@@ -8,7 +8,8 @@
    gestartet wird.
    ========================================================================== */
 import { createRequire } from 'node:module';
-import { mkdir, readFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createAppServer } from '../tools/serve.mjs';
@@ -34,6 +35,16 @@ function loadPlaywright() {
   }
   return null;
 }
+
+/* Geprüft wird im vollständigen Chromium ohne Fenster (Kanal „chromium“) – dem Browser, der in
+   Chrome und Edge steckt – statt in der abgespeckten „Headless Shell“, die Playwright sonst nimmt.
+   Ein anderes Chromium prüfen: BAO_CHROMIUM=/pfad/zu/chrome, bei Bedarf BAO_CHROMIUM_ARGS="--no-sandbox". */
+const LAUNCH = { channel: 'chromium' };
+if (process.env.BAO_CHROMIUM) {
+  delete LAUNCH.channel;
+  LAUNCH.executablePath = process.env.BAO_CHROMIUM;
+}
+if (process.env.BAO_CHROMIUM_ARGS) LAUNCH.args = process.env.BAO_CHROMIUM_ARGS.split(/\s+/).filter(Boolean);
 
 const playwright = loadPlaywright();
 if (!playwright) {
@@ -1696,6 +1707,36 @@ async function checkAccessibility(browser) {
   });
   check('am Whiteboard wachsen Werkzeuge und Farben mit, die Leisten bleiben nebeneinander',
     pen.tool >= 44 && pen.swatch >= 32 && pen.apart, JSON.stringify(pen));
+
+  // --- Fußzeile bei breiter Schrift ---
+  // Wie breit die Fußzeile wird, bestimmt die Schrift des Geräts. Eine große Schrift
+  // stellt hier ein Gerät nach, dessen Schrift breiter läuft als die der Testmaschine.
+  await tablet.setViewportSize({ width: 768, height: 1024 });
+  await tablet.evaluate(() => BAO.app.go('tafeln'));
+  await tablet.addStyleTag({ content: '.appfoot { font-size: 19px !important; }' });
+  await tablet.waitForTimeout(250);
+  const foot = await tablet.evaluate(() => {
+    const bar = document.querySelector('.appfoot');
+    const limit = bar.getBoundingClientRect().right;
+    const part = (selector) => bar.querySelector(selector);
+    const cut = (node) => node.scrollWidth > node.clientWidth;
+    const state = part('.appfoot__right');
+    return {
+      over: document.documentElement.scrollWidth - window.innerWidth,
+      inside: Array.from(bar.querySelectorAll('*')).every((node) => node.getBoundingClientRect().right <= limit + 1),
+      nameCut: cut(part('.appfoot__left')),
+      nameWidth: Math.round(part('.appfoot__left').getBoundingClientRect().width),
+      stateWidth: Math.round(state.getBoundingClientRect().width),
+      backupWidth: Math.round(part('.appfoot__backup').getBoundingClientRect().width),
+      text: state.textContent,
+      title: state.title
+    };
+  });
+  check('Fußzeile bei breiter Schrift: nichts ragt über den Rand, die Angaben weichen mit Auslassungspunkten',
+    foot.over <= 1 && foot.inside && foot.nameCut, JSON.stringify(foot));
+  check('zuerst weicht der Programmname; der Speicherstand steht vollständig im Tooltip',
+    foot.nameWidth < foot.stateWidth && foot.nameWidth < foot.backupWidth && foot.text.length > 10 && foot.title === foot.text,
+    JSON.stringify(foot));
   check('14l: keine Fehler bei Fingerbedienung', touchErrors.length === 0, touchErrors.join(' | '));
   await touch.close();
 }
@@ -1707,6 +1748,13 @@ async function checkAccessibility(browser) {
    der sich merken, beschreiben und auflisten lässt. Dieses Dateisystem gibt
    es nur unter einer http-Adresse – deshalb läuft dieser eine Abschnitt über
    den kleinen Server aus tools/serve.mjs.
+
+   Und er läuft in einem richtigen Browserprofil statt im privaten Fenster,
+   das die übrigen Abschnitte benutzen: Was sich der Browser über einen
+   Neustart merken soll, merkt er sich verlässlich nur dort. Chromium 153
+   schließt im privaten Fenster sogar die Seite, sobald ein gemerkter
+   Ordnerverweis zurückgelesen wird. Im Unterricht läuft die App ebenfalls in
+   einem gewöhnlichen Profil.
    ========================================================================== */
 async function checkAutoBackup(browser) {
   section('14m. Sicherungsdatei von selbst in einen Ordner');
@@ -1739,7 +1787,9 @@ async function checkAutoBackup(browser) {
   const server = createAppServer();
   await new Promise((done) => server.listen(0, '127.0.0.1', done));
   const base = 'http://127.0.0.1:' + server.address().port + '/';
-  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+  const profileDir = await mkdtemp(join(tmpdir(), 'bao-profil-'));
+  const context = await playwright.chromium.launchPersistentContext(profileDir,
+    Object.assign({}, LAUNCH, { viewport: { width: 1400, height: 900 }, acceptDownloads: true }));
   await context.addInitScript(() => {
     if (typeof FileSystemHandle === 'undefined') return;      // die leere Seite vor dem ersten Laden
     window.showDirectoryPicker = async () =>
@@ -1762,7 +1812,7 @@ async function checkAutoBackup(browser) {
       return getFile.call(this, name, options);
     };
   });
-  const page = await context.newPage();
+  const page = context.pages()[0] || await context.newPage();
   const errors = [];
   const downloads = [];
   page.on('pageerror', (error) => errors.push('pageerror: ' + error.message));
@@ -4429,17 +4479,37 @@ async function checkMain(browser) {
     for (const [name, width, height] of [['Tablet hochkant', 768, 1024], ['Handy', 390, 800]]) {
       await page.setViewportSize({ width, height });
       let worst = 0;
+      const culprits = [];
       for (const route of ['tafeln', 'wortschatz', 'daten']) {
         await page.evaluate((r) => BAO.app.go(r), route);
         await page.waitForTimeout(250);
-        worst = Math.max(worst, await page.evaluate(() => Math.max(
-          document.documentElement.scrollWidth - window.innerWidth,
-          document.querySelector('.main').scrollWidth - document.querySelector('.main').clientWidth,
-          document.querySelector('.topbar').scrollWidth - document.querySelector('.topbar').clientWidth)));
+        const found = await page.evaluate(() => {
+          const frames = [document.documentElement, document.querySelector('.main'), document.querySelector('.topbar')];
+          const over = Math.max.apply(null, frames.map((frame) =>
+            frame.scrollWidth - (frame === document.documentElement ? window.innerWidth : frame.clientWidth)));
+          // Wer ragt hinaus? Das äußerste Element, dessen Elternteil noch im Rahmen liegt.
+          const names = [];
+          if (over > 1) {
+            [document.body].concat(frames.slice(1)).forEach((frame) => {
+              const limit = frame === document.body ? window.innerWidth : frame.getBoundingClientRect().right;
+              frame.querySelectorAll('*').forEach((el) => {
+                const right = el.getBoundingClientRect().right;
+                if (right > limit + 1 && el.parentElement.getBoundingClientRect().right <= limit + 1) {
+                  const name = el.tagName.toLowerCase() + '.' + String(el.className).trim().split(/\s+/).join('.')
+                    + ' „' + (el.textContent || '').trim().slice(0, 30) + '“ +' + Math.round(right - limit);
+                  if (names.indexOf(name) < 0) names.push(name);
+                }
+              });
+            });
+          }
+          return { over, names: names.slice(0, 4) };
+        });
+        worst = Math.max(worst, found.over);
+        found.names.forEach((item) => culprits.push(route + ': ' + item));
       }
       const railWidth = await page.evaluate(() => document.querySelector('.rail').getBoundingClientRect().width);
       check(name + ': nichts läuft seitlich aus dem Bild, die Leiste ist schmal', worst <= 1 && railWidth <= 64,
-        'Überstand ' + worst + ' px, Leiste ' + railWidth + ' px');
+        'Überstand ' + worst + ' px, Leiste ' + railWidth + ' px' + (culprits.length ? ' – ' + culprits.join('; ') : ''));
       await page.screenshot({ path: join(shotDir, 'schmal-' + width + '.png') });
     }
     await page.setViewportSize({ width: 1600, height: 950 });
@@ -4567,17 +4637,7 @@ async function run() {
   }
 
   await mkdir(shotDir, { recursive: true });
-  // Geprüft wird im vollständigen Chromium (Kanal „chromium“, ohne Fenster) – dem Browser, der auch
-  // in Chrome und Edge steckt. Die abgespeckte „Headless Shell“, die Playwright sonst nimmt, kann
-  // weniger: Einen gemerkten Ordnerverweis etwa liest sie nicht zurück, die Seite bricht dabei ab.
-  // Ein anderes Chromium prüfen: BAO_CHROMIUM=/pfad/zu/chrome, bei Bedarf BAO_CHROMIUM_ARGS="--no-sandbox".
-  const launch = { channel: 'chromium' };
-  if (process.env.BAO_CHROMIUM) {
-    delete launch.channel;
-    launch.executablePath = process.env.BAO_CHROMIUM;
-  }
-  if (process.env.BAO_CHROMIUM_ARGS) launch.args = process.env.BAO_CHROMIUM_ARGS.split(/\s+/).filter(Boolean);
-  const browser = await playwright.chromium.launch(launch);
+  const browser = await playwright.chromium.launch(LAUNCH);
   console.log('Browser: Chromium ' + browser.version());
   for (const [id, part] of PARTS) {
     if (!wanted.length || wanted.includes(id)) await part(browser);

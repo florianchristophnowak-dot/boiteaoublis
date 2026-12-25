@@ -219,8 +219,10 @@ Einzeldatei `dist/boite-a-oublis.html` – dort lief einmal ein Einbettungsfehle
 nicht hatte. Bildschirmfotos landen in `tests/output/`.
 
 Geprüft wird in Chromium, dem Kern von Chrome und Edge – und zwar im vollständigen Browser ohne Fenster,
-nicht in der abgespeckten „Headless Shell“, die Playwright sonst nimmt: Ihr fehlt unter anderem das
-Zurücklesen eines gemerkten Ordners. Mit `BAO_CHROMIUM=/pfad/zu/chrome npm run test:e2e` läuft derselbe
-Durchlauf in einem anderen Chromium. Firefox und Safari sind nicht Teil des Testlaufs;
+nicht in der abgespeckten „Headless Shell“, die Playwright sonst nimmt. Mit
+`BAO_CHROMIUM=/pfad/zu/chrome npm run test:e2e` läuft derselbe Durchlauf in einem anderen Chromium. Jeder
+Abschnitt beginnt in einem frischen privaten Fenster; nur der Abschnitt zur Sicherung in einen Ordner
+benutzt ein richtiges Profil, weil sich der Browser einen Ordner nur dort verlässlich merkt. Firefox und
+Safari sind nicht Teil des Testlaufs;
 ebenso wenig lässt sich automatisch prüfen, was nur am Gerät zu sehen ist: der echte Stift, die aufgelegte
 Hand, der Ordnerdialog des Browsers und der Beamer.

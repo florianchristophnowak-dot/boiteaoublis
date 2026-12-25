@@ -31,7 +31,8 @@ Fasst alles zusammen, was seit dem 6. November 2026 unter der Nummer 1.2.0 dazug
 * **Vorleseprogramme und Kontrast.** Jedes Feld ist mit seiner Beschriftung verknüpft, Einträge tragen die
   Sprache ihres Fachs, alle Texte erreichen in beiden Themen den Mindestkontrast.
 * **Schmale Bildschirme und Finger.** Kopfzeile und Leisten des Whiteboards überlappen bei keiner Breite,
-  Trefferflächen sind bei Fingerbedienung mindestens 40 Pixel groß.
+  Trefferflächen sind bei Fingerbedienung mindestens 40 Pixel groß. Die Fußzeile ragt auch mit einer
+  breit laufenden Geräteschrift nicht über den Rand; ihre Angaben enden dann mit „…“.
 * **Suchen und Tippen.** Suchfelder behalten beim Tippen den Fokus, Enter bestätigt Dialoge, ein schon
   vorhandener Eintrag wird wiedererkannt statt verdoppelt.
 * **Sicherungsdatei.** Weiterhin lesbar gegliedert, mit viel Handschrift aber weniger als halb so groß.
