@@ -6,10 +6,19 @@
   "type": "module",
   "license": "UNLICENSED",
   "author": "Florian Nowak",
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node tools/serve.mjs",
     "build": "node tools/build.mjs",
     "check": "node tools/check.mjs",
-    "test": "node tests/e2e.mjs"
+    "test": "npm run test:unit && node tests/e2e.mjs",
+    "test:unit": "node --test --test-reporter=spec \"tests/unit/*.test.mjs\"",
+    "test:e2e": "node tests/e2e.mjs",
+    "set-version": "node tools/version.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
   }
 }

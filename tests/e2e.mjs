@@ -1,7 +1,9 @@
 /* ==========================================================================
    Durchlauf der wichtigsten Bedienabläufe in einem echten Browser.
-   Voraussetzung: Playwright ist verfügbar (npm i -D playwright oder global).
-   Aufruf:  node tests/e2e.mjs
+   Voraussetzung: Playwright mit Chromium – einmalig „npm install“ und
+   „npx playwright install chromium“ (oder eine globale Installation).
+   Aufruf:  node tests/e2e.mjs            alles
+            node tests/e2e.mjs 14l 14m    nur die genannten Abschnitte
    Die App wird als Datei geöffnet (file://) – genau so, wie sie im Unterricht
    gestartet wird.
    ========================================================================== */
@@ -17,10 +19,13 @@ const appUrl = pathToFileURL(join(root, 'app', 'index.html')).href;
 const distUrl = pathToFileURL(join(root, 'dist', 'boite-a-oublis.html')).href;
 const shotDir = join(root, 'tests', 'output');
 
+/** Playwright aus dem Projekt (npm install) – sonst eine globale Installation. */
 function loadPlaywright() {
+  const besideNode = dirname(process.execPath);
   const candidates = [
     'playwright',
-    '/opt/node22/lib/node_modules/playwright',
+    join(besideNode, '..', 'lib', 'node_modules', 'playwright'),
+    join(besideNode, 'node_modules', 'playwright'),
     '/usr/lib/node_modules/playwright',
     '/usr/local/lib/node_modules/playwright'
   ];
@@ -32,7 +37,7 @@ function loadPlaywright() {
 
 const playwright = loadPlaywright();
 if (!playwright) {
-  console.error('Playwright wurde nicht gefunden. Installation: npm install -D playwright');
+  console.error('Playwright wurde nicht gefunden. Einrichten: „npm install“, danach „npx playwright install chromium“.');
   process.exit(2);
 }
 

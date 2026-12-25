@@ -3,12 +3,16 @@
    - Alle in index.html eingebundenen Dateien existieren
    - Alle Skripte sind syntaktisch gültig
    - Es gibt keine Verweise auf externe Ressourcen
+   - Die Versionsnummer steht überall gleich (maßgeblich: package.json)
+   - Die portable Einzeldatei entspricht dem Quelltext
    Aufruf:  node tools/check.mjs
    ========================================================================== */
 import { readFile, access } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import vm from 'node:vm';
+import { compose } from './build.mjs';
+import { versionPlaces } from './version.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const appDir = join(root, 'app');
@@ -59,6 +63,16 @@ for (const asset of assets.filter((a) => a.endsWith('.js') || a.endsWith('.css')
 }
 report(suspicious.length === 0, suspicious.length ? suspicious.join(' | ') : 'keine gefunden');
 
+console.log('\nVersionsnummer:');
+{
+  const places = await versionPlaces();
+  const wanted = places[0].found;
+  for (const place of places) {
+    report(place.found === wanted, place.file + ': ' + (place.found || 'nicht gefunden')
+      + (place.found === wanted ? '' : ' – erwartet ' + wanted + ' (npm run set-version)'));
+  }
+}
+
 console.log('\nPortable Einzeldatei (dist/boite-a-oublis.html):');
 try {
   const dist = await readFile(join(root, 'dist', 'boite-a-oublis.html'), 'utf8');
@@ -74,6 +88,16 @@ try {
   report(mangled.length === 0, mangled.length
     ? 'nicht unverändert enthalten: ' + mangled.join(', ') + ' (npm run build)'
     : 'alle Dateien unverändert eingebettet');
+  // Der Build ist reproduzierbar: Ein frischer Zusammenbau muss die Datei
+  // Zeichen für Zeichen ergeben. Das fängt auch ab, was oben durchrutscht –
+  // eine geänderte index.html, ein anderes Symbol, eine andere Version.
+  // Verglichen wird ohne Rücksicht auf die Art der Zeilenenden: Unter Windows
+  // kann die Versionsverwaltung sie beim Auschecken umstellen.
+  const plain = (text) => text.replace(/\r\n/g, '\n');
+  const same = plain((await compose()).html) === plain(dist);
+  report(same, same
+    ? 'entspricht Zeichen für Zeichen dem Quelltext'
+    : 'weicht vom Quelltext ab – npm run build erzeugt sie neu');
 } catch (error) {
   if (error.code === 'ENOENT') report(true, 'noch nicht gebaut – npm run build erzeugt sie');
   else report(false, error.message);

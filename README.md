@@ -642,22 +642,35 @@ boite-a-oublis/
 ├── tools/
 │   ├── build.mjs                 erzeugt dist/boite-a-oublis.html
 │   ├── serve.mjs                 kleiner Webserver für die Entwicklung und einen Testabschnitt
-│   └── check.mjs                 Selbstprüfung ohne Browser
-├── tests/e2e.mjs                 Durchlauf der Bedienabläufe im echten Browser
+│   ├── check.mjs                 Selbstprüfung ohne Browser
+│   └── version.mjs               trägt die Versionsnummer an allen Stellen ein
+├── tests/
+│   ├── unit/                     schnelle Tests der reinen Logik, ohne Browser
+│   └── e2e.mjs                   Durchlauf der Bedienabläufe im echten Browser
+├── package.json, package-lock.json  Befehle und die festgelegte Playwright-Version
 └── docs/datenmodell.md           Referenz des Datenmodells
 ```
 
 ### Befehle
 
 ```bash
-npm run build     # dist/boite-a-oublis.html neu erzeugen
-npm run check     # Dateien, Syntax und Freiheit von externen Verweisen prüfen
-npm test          # Bedienabläufe im Browser durchspielen (Playwright)
-npm start         # lokaler Webserver auf http://localhost:8765/
+npm run build               # dist/boite-a-oublis.html neu erzeugen
+npm run check               # Dateien, Syntax, Versionsnummer, Einzeldatei, keine externen Verweise
+npm run test:unit           # die reine Logik prüfen, ohne Browser, in unter einer Sekunde
+npm test                    # dasselbe und danach die Bedienabläufe im Browser (Playwright)
+npm run set-version 1.4.0   # die Versionsnummer an allen Stellen setzen
+npm start                   # lokaler Webserver auf http://localhost:8765/
 ```
 
-Es gibt **keine Laufzeit-Abhängigkeiten**. `package.json` enthält keine `dependencies`; Playwright wird nur
-für den Testlauf gebraucht (`npm install -D playwright` oder global installiert).
+Es gibt **keine Laufzeit-Abhängigkeiten**. `package.json` enthält keine `dependencies`. Nur der Testlauf im
+Browser braucht Playwright; es steht mit fester Version unter `devDependencies`, und `package-lock.json` hält
+sie fest. Einmalig einrichten: `npm install`, danach `npx playwright install chromium`. Bauen, Selbstprüfung
+und die schnellen Tests kommen ohne jede Installation aus; vorausgesetzt ist Node.js ab Version 22.
+
+Die Versionsnummer steht an fünf Stellen (`package.json`, `package-lock.json`, im Programm, in dieser Datei und
+in `docs/datenmodell.md`). `npm run set-version` setzt sie überall zugleich, `npm run check` meldet, wenn die
+Stellen auseinanderlaufen. Der Build ist reproduzierbar: Aus demselben Quelltext entsteht Zeichen für Zeichen
+dieselbe Einzeldatei, und die Selbstprüfung vergleicht genau das.
 
 ---
 
@@ -743,12 +756,22 @@ Systemschriften. `npm run check` prüft das automatisch.
 ## 11. Prüfen
 
 ```bash
-npm run check   # ohne Browser: Dateien, Syntax, keine externen Verweise
-npm test        # mit Browser: 396 Prüfungen entlang der Bedienabläufe
+npm run check       # ohne Browser: Dateien, Syntax, Versionsnummer, Einzeldatei, keine externen Verweise
+npm run test:unit   # ohne Browser: die reine Logik, in unter einer Sekunde
+npm test            # die schnellen Tests und danach mehr als 500 Prüfungen im Browser
+npm test -- 14l 14m # die schnellen Tests und nur die genannten Abschnitte des Browserlaufs
 ```
 
-Der Testlauf öffnet die App als Datei (`file://`) – genau so, wie sie im Unterricht gestartet wird – und
-prüft unter anderem: Beispieldaten und getrennte Fächer, Anlegen von Lerngruppen, Reihen, Einträgen und
+**Die schnellen Tests** (`tests/unit/`) laden die Bausteine der App ohne Browser und prüfen, was sich ohne
+Oberfläche entscheiden lässt: die Erkennung von Trennzeichen, Überschriften und Dubletten beim CSV-Import,
+Sprache und Genus, die Reparatur beschädigter Bestände und die Migrationen, Sicherungsdatei, Prüfen und
+Zusammenführen, den Speicher mit seinen Zusagen (unlesbarer, reparierter und neuerer Bestand, zwei Fenster,
+voller Speicher, Rückgängig), die Geometrie der Handschrift und das vollständige Entfernen von Lerngruppen
+und Fächern. Sie sind das Netz für Änderungen am Kern: Ein Fehler dort zeigt sich in Sekunden statt erst
+nach dem langen Browserlauf.
+
+**Der Browserlauf** (`tests/e2e.mjs`) öffnet die App als Datei (`file://`) – genau so, wie sie im Unterricht
+gestartet wird – und prüft unter anderem: Beispieldaten und getrennte Fächer, Anlegen von Lerngruppen, Reihen, Einträgen und
 Satzanfängen, die IPA-Tastatur, die Tafel (Anlegen per Doppelklick, Verschieben per Ziehen – beides auch
 im Beamerfenster –, die Bindung einer Tafel an ihre Lerngruppe und das spätere Ergänzen eines Elements),
 das Whiteboard (Stift mit Druck, Finger und Pinch-Zoom, Handballen, alle Werkzeuge einschließlich der
@@ -778,6 +801,10 @@ und dass ein angehaltener Bestand nichts überschreibt.
 Ein eigener Abschnitt prüft dieselben Abläufe zusätzlich in der portablen
 Einzeldatei `dist/boite-a-oublis.html` – dort lief einmal ein Einbettungsfehler auf, den der Quelltext
 nicht hatte. Bildschirmfotos landen in `tests/output/`.
+
+Geprüft wird in Chromium, dem Kern von Chrome und Edge. Firefox und Safari sind nicht Teil des Testlaufs;
+ebenso wenig lässt sich automatisch prüfen, was nur am Gerät zu sehen ist: der echte Stift, die aufgelegte
+Hand, der Ordnerdialog des Browsers und der Beamer.
 
 ---
 
