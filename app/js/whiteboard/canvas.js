@@ -26,6 +26,15 @@
   var GRID_STEP = 40;                 // Linienabstand in Weltpixeln
   var MAX_STROKE_POINTS = 6000;       // so viele Stellen fasst ein Strich; danach setzt ein neuer an
 
+  /* Handballen: Wer mit dem Stift schreibt, legt die Hand auf. Diese Berührung
+     ist kein Finger, der verschieben will (siehe „Eingabe: Handballen“). */
+  var PALM = {
+    guard: 600,       // ms – so lange nach dem letzten Lebenszeichen des Stifts gilt eine neue Berührung als Handballen
+    lead: 1200,       // ms – eine so junge Folge von Berührungen nimmt der aufsetzende Stift zurück
+    slop: 6,          // px – so weit darf ein Finger verrutschen, bevor er die Fläche mitnimmt
+    hoverStep: 3      // px – erst ab dieser Bewegung zählt Schweben als Lebenszeichen (ein abgelegter Stift zittert nur)
+  };
+
   /* --- Werkzeuge --------------------------------------------------------------- */
 
   var TOOLS = [
@@ -824,6 +833,9 @@
     var selection = { ids: [], set: {}, box: null };
     var gesture = null;                 // laufende Eingabe (siehe start…-Funktionen)
     var touches = new Map();            // aktive Finger: pointerId -> {x, y}
+    var touchSeq = null;                // laufende Folge von Berührungen: { at, view } – ihr Beginn und die Ansicht davor
+    var penSeenAt = -Infinity;          // letztes Lebenszeichen eines Stifts: schreiben, abheben, schweben
+    var penSeenPos = null;
     var hover = null;                   // Stift/Maus über der Fläche (Radierer-Kreis)
     var spaceDown = false;
     var listeners = [];
@@ -1130,6 +1142,51 @@
       });
       replaceStrokes(whiteboardId, changed, 'Strichfarbe geändert');
       return true;
+    }
+
+    /* --- Eingabe: Handballen --------------------------------------------------------
+       Drei Regeln halten die Fläche ruhig, während geschrieben wird:
+       1. Solange der Stift schreibt, zählt keine Berührung (siehe onTouchDown).
+       2. Hat der Stift eben geschrieben oder bewegt er sich dicht über der
+          Fläche, gilt eine neue Berührung als Handballen – für ihre ganze
+          Dauer, auch wenn der Stift danach länger ruht.
+       3. Kommt die Hand vor dem Stift an, hat sie die Fläche vielleicht schon
+          verschoben. Setzt der Stift kurz darauf auf, kehrt die Ansicht dorthin
+          zurück, wo sie vor der Berührung stand.
+       Dazu kommt: Ein Finger muss ein Stück wandern, bevor er die Fläche
+       mitnimmt – ein aufliegender Handballen zittert sie nicht weg. */
+
+    function clock() { return win.performance ? win.performance.now() : Date.now(); }
+
+    /** Jedes Ereignis eines Stifts im Dokument – auch über den Leisten. */
+    function notePen(event) {
+      if (event.pointerType !== 'pen') return;
+      var contact = event.type !== 'pointermove' || event.pressure > 0 || (event.buttons & 1) === 1;
+      // Ein auf dem Bildschirm abgelegter Stift meldet sich mit Zittern weiter:
+      // Das ist kein Schreiben und darf die Finger nicht dauerhaft aussperren.
+      if (!contact && penSeenPos
+        && Math.hypot(event.clientX - penSeenPos.x, event.clientY - penSeenPos.y) < PALM.hoverStep) return;
+      penSeenAt = clock();
+      penSeenPos = { x: event.clientX, y: event.clientY };
+    }
+
+    function palmLikely() { return clock() - penSeenAt < PALM.guard; }
+
+    function restoreView(saved) {
+      if (view.cx === saved.cx && view.cy === saved.cy && view.zoom === saved.zoom) return;
+      view.cx = saved.cx;
+      view.cy = saved.cy;
+      view.zoom = saved.zoom;
+      viewChanged();
+    }
+
+    /** Die laufende Folge von Berührungen war der Handballen: nichts davon bleibt. */
+    function dropTouches(restore) {
+      var seq = touchSeq;
+      touches.clear();
+      touchSeq = null;
+      if (gesture && gesture.type === 'touch') endGesture(true);
+      if (restore && seq) restoreView(seq.view);
     }
 
     /* --- Eingabe: Hilfen --------------------------------------------------------- */
@@ -1489,12 +1546,21 @@
       selection.box = selectionBox(selection.ids);
     }
 
-    function startPan(event, sp) {
-      gesture = { kind: 'pan', pointerId: event.pointerId, type: event.pointerType, last: sp };
+    function startPan(event, sp, moving) {
+      gesture = {
+        kind: 'pan', pointerId: event.pointerId, type: event.pointerType, last: sp,
+        held: event.pointerType === 'touch' && !moving       // der Finger liegt erst einmal nur auf
+      };
       container.dataset.panning = 'true';
     }
 
     function updatePan(sp) {
+      if (gesture.held) {
+        // Erst eine deutliche Bewegung nimmt die Fläche mit – dann aber ganz:
+        // Der Punkt unter dem Finger bleibt unter dem Finger.
+        if (Math.hypot(sp.x - gesture.last.x, sp.y - gesture.last.y) < PALM.slop) return;
+        gesture.held = false;
+      }
       view.cx -= (sp.x - gesture.last.x) / view.zoom;
       view.cy -= (sp.y - gesture.last.y) / view.zoom;
       gesture.last = sp;
@@ -1553,8 +1619,15 @@
 
       // Stift oder Maus hat Vorrang vor Fingern, die gerade verschieben.
       if (touches.size) {
-        touches.clear();
-        if (gesture && (gesture.kind === 'pan' || gesture.kind === 'pinch')) endGesture(false);
+        if (event.pointerType === 'pen' && touchSeq && clock() - touchSeq.at < PALM.lead) {
+          // Die Hand kam kurz vor dem Stift: Das war der Handballen. Was er
+          // verschoben, gezoomt oder – mit „Finger zeichnet“ – gemalt hat, gilt nicht.
+          dropTouches(true);
+        } else {
+          touches.clear();
+          touchSeq = null;
+          if (gesture && (gesture.kind === 'pan' || gesture.kind === 'pinch')) endGesture(false);
+        }
       }
       if (gesture) return;
 
@@ -1582,8 +1655,10 @@
     }
 
     function onTouchDown(event) {
-      if (gesture && gesture.type !== 'touch') return;          // Handballen neben dem Stift
+      if (gesture && gesture.type !== 'touch') return;          // Handballen neben dem schreibenden Stift
+      if (palmLikely()) return;                                   // der Stift war eben noch da: Handballen
       var sp = screenPoint(event);
+      if (!touches.size) touchSeq = { at: clock(), view: { cx: view.cx, cy: view.cy, zoom: view.zoom } };
       touches.set(event.pointerId, sp);
       capture(event);
       event.preventDefault();
@@ -1657,19 +1732,26 @@
       if (destroyed) return;
       if (event.pointerType === 'touch') {
         if (!touches.has(event.pointerId)) return;
+        if (event.type === 'pointercancel') {
+          // Das System nimmt die Berührung zurück – etwa weil es sie nachträglich
+          // als Handballen erkennt. Dann gilt auch nicht, was sie verschoben hat.
+          dropTouches(true);
+          return;
+        }
         touches.delete(event.pointerId);
+        if (!touches.size) touchSeq = null;
         if (gesture && gesture.kind === 'pinch') {
           if (touches.size < 2) {
             endGesture(false);
             // Ein Finger bleibt liegen: einfach weiter verschieben.
             if (touches.size === 1) {
               var rest = Array.from(touches.entries())[0];
-              startPan({ pointerId: rest[0], pointerType: 'touch' }, rest[1]);
+              startPan({ pointerId: rest[0], pointerType: 'touch' }, rest[1], true);
             }
           }
           return;
         }
-        if (gesture && gesture.pointerId === event.pointerId) endGesture(event.type === 'pointercancel');
+        if (gesture && gesture.pointerId === event.pointerId) endGesture(false);
         return;
       }
       if (gesture && gesture.pointerId === event.pointerId) {
@@ -1828,6 +1910,11 @@
     listen(inkCanvas, 'lostpointercapture', function (event) {
       if (gesture && gesture.pointerId === event.pointerId) endGesture(false);
       touches.delete(event.pointerId);
+      if (!touches.size) touchSeq = null;
+    });
+    // Der Handballen fragt nicht, wo der Stift gerade ist: Auch über den Leisten zählt er als „da“.
+    ['pointerdown', 'pointermove', 'pointerup'].forEach(function (type) {
+      listen(doc, type, notePen, { capture: true, passive: true });
     });
     listen(inkCanvas, 'pointerleave', onPointerLeave);
     listen(inkCanvas, 'wheel', onWheel, { passive: false });
@@ -1913,6 +2000,7 @@
     UNDERLINE_STYLES: UNDERLINE_STYLES,
     MIN_ZOOM: MIN_ZOOM,
     MAX_ZOOM: MAX_ZOOM,
+    palm: PALM,
     toolDef: toolDef,
     stampDef: stampDef,
     isDrawingTool: isDrawingTool,

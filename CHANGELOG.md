@@ -33,6 +33,9 @@ Fasst alles zusammen, was seit dem 6. November 2026 unter der Nummer 1.2.0 dazug
 * **Schmale Bildschirme und Finger.** Kopfzeile und Leisten des Whiteboards überlappen bei keiner Breite,
   Trefferflächen sind bei Fingerbedienung mindestens 40 Pixel groß. Die Fußzeile ragt auch mit einer
   breit laufenden Geräteschrift nicht über den Rand; ihre Angaben enden dann mit „…“.
+* **Aufgelegte Hand.** Beim Schreiben mit dem Stift verschiebt der Handballen die Fläche nicht mehr – auch
+  dann nicht, wenn die Hand kurz vor dem Stift aufsetzt. Ein Finger nimmt die Fläche erst mit, wenn er sich
+  ein kleines Stück bewegt hat.
 * **Suchen und Tippen.** Suchfelder behalten beim Tippen den Fokus, Enter bestätigt Dialoge, ein schon
   vorhandener Eintrag wird wiedererkannt statt verdoppelt.
 * **Sicherungsdatei.** Weiterhin lesbar gegliedert, mit viel Handschrift aber weniger als halb so groß.

@@ -2054,7 +2054,191 @@ async function checkAutoBackup(browser) {
 
   check('keine Fehler bei der Sicherung in den Ordner', errors.length === 0, errors.slice(0, 3).join(' | '));
   await context.close();
+  await rm(profileDir, { recursive: true, force: true });
   await new Promise((done) => server.close(done));
+}
+
+/* ==========================================================================
+   14n. Handballen
+   Wer mit dem Stift schreibt, legt die Hand auf. Die Fläche darf sich davon
+   nicht verschieben – weder wenn die Hand nach dem Stift kommt noch davor.
+   Ein Finger, der wirklich verschieben will, muss es weiterhin können.
+   Die Ereignisse sind künstlich: Was ein echtes Gerät meldet, zeigt nur das
+   Gerät selbst.
+   ========================================================================== */
+async function checkPalm(browser) {
+  section('14n. Handballen: Die aufgelegte Hand verschiebt die Fläche nicht');
+  const { context, page, errors } = await openOwnApp(browser);
+  await page.evaluate(() => { BAO.app.setContext('sub_fr', 'grp_fr9b'); BAO.app.go('whiteboard/wbd_fr_notes'); });
+  await page.waitForSelector('.wb-ink');
+  await page.waitForTimeout(250);
+  await page.evaluate(() => {
+    const ctrl = BAO.views.whiteboard.controller();
+    ctrl.setTool('pen');
+    ctrl.resetView();
+  });
+
+  /** Feuert eine Folge von Zeigerereignissen ohne Pause: [Art, Gerät, Kennung, x, y, mehr]. */
+  const fire = (events) => page.evaluate((list) => {
+    const canvas = document.querySelector('.wb-ink');
+    const box = canvas.getBoundingClientRect();
+    list.forEach(([kind, type, id, x, y, more]) => {
+      const lifted = kind === 'pointerup' || kind === 'pointercancel' || (more && more.hover);
+      canvas.dispatchEvent(new PointerEvent(kind, Object.assign({
+        pointerType: type, pointerId: id, isPrimary: true, bubbles: true, cancelable: true,
+        clientX: box.left + box.width / 2 + x, clientY: box.top + box.height / 2 + y,
+        pressure: lifted ? 0 : 0.5, buttons: lifted ? 0 : 1, button: 0
+      }, more || {})));
+    });
+    const ctrl = BAO.views.whiteboard.controller();
+    return { view: ctrl.getView(), strokes: ctrl.strokeCount() };
+  }, events);
+  const now = () => fire([]);
+  const same = (a, b) => a.cx === b.cx && a.cy === b.cy && a.zoom === b.zoom;
+  const lastStroke = () => page.evaluate(() => {
+    const list = BAO.select.whiteboard(BAO.store.getState(), 'wbd_fr_notes').strokes;
+    return list[list.length - 1];
+  });
+  const calm = () => page.waitForTimeout(700);          // länger als die Schonfrist nach dem Stift
+
+  const palm = await page.evaluate(() => BAO.whiteboard.palm);
+  check('Kennwerte: Schonfrist nach dem Stift, Vorlauf der Hand, Schwelle fürs Verschieben',
+    palm.guard === 600 && palm.lead === 1200 && palm.slop === 6, JSON.stringify(palm));
+
+  // --- Ein Finger, der nur aufliegt, verschiebt nichts -------------------------------------
+  const start = (await now()).view;
+  let state = await fire([['pointerdown', 'touch', 40, 200, 150], ['pointermove', 'touch', 40, 203, 152]]);
+  check('ein aufliegender Finger, der nur zittert, verschiebt die Fläche nicht', same(state.view, start), JSON.stringify(state.view));
+  state = await fire([['pointermove', 'touch', 40, 230, 150]]);
+  check('zieht er deutlich, folgt die Fläche – der Punkt unter dem Finger bleibt unter dem Finger',
+    Math.abs(start.cx - state.view.cx - 30) < 0.01 && state.view.cy === start.cy, JSON.stringify(state.view));
+  state = await fire([['pointerup', 'touch', 40, 230, 150]]);
+  const base = state.view;
+  const inkBefore = state.strokes;
+
+  // --- Die Hand kommt vor dem Stift ---------------------------------------------------------
+  state = await fire([
+    ['pointerdown', 'touch', 41, 200, 150],
+    ['pointermove', 'touch', 41, 220, 160],
+    ['pointermove', 'touch', 41, 240, 175]
+  ]);
+  check('Vorbedingung: Die zuerst aufgesetzte Hand hat die Fläche verschoben', !same(state.view, base), JSON.stringify(state.view));
+  state = await fire([['pointerdown', 'pen', 7, -100, 0]]);
+  check('setzt kurz darauf der Stift auf, steht die Ansicht wieder, wo sie war', same(state.view, base),
+    JSON.stringify(state.view) + ' statt ' + JSON.stringify(base));
+  state = await fire([
+    ['pointermove', 'pen', 7, -80, 5],
+    ['pointermove', 'touch', 41, 300, 220],
+    ['pointermove', 'pen', 7, -60, 0],
+    ['pointermove', 'touch', 41, 340, 260],
+    ['pointerup', 'pen', 7, -60, 0],
+    ['pointermove', 'touch', 41, 380, 300],
+    // … und gleich danach legt sich die Hand neu auf, um weiterzuschreiben
+    ['pointerup', 'touch', 41, 380, 300],
+    ['pointerdown', 'touch', 42, 260, 160],
+    ['pointermove', 'touch', 42, 320, 200]
+  ]);
+  await page.waitForTimeout(150);
+  const written = await lastStroke();
+  check('der Strich steht dort, wo der Stift aufgesetzt hat',
+    (await now()).strokes === inkBefore + 1 && Math.abs(written.points[0] - (base.cx - 100 / base.zoom)) < 1
+      && Math.abs(written.points[1] - base.cy) < 1, JSON.stringify(written.points.slice(0, 3)));
+  check('die Hand verschiebt auch danach nichts: weder die liegende noch die neu aufgesetzte',
+    same(state.view, base), JSON.stringify(state.view));
+
+  // --- Einmal Handballen, immer Handballen – ein neuer Finger darf wieder ---------------------
+  await calm();
+  state = await fire([['pointermove', 'touch', 42, 400, 260]]);
+  check('eine als Handballen erkannte Berührung bleibt es, auch wenn der Stift längst ruht', same(state.view, base));
+  state = await fire([
+    ['pointerup', 'touch', 42, 400, 260],
+    ['pointerdown', 'touch', 43, 100, 100],
+    ['pointermove', 'touch', 43, 150, 100]
+  ]);
+  check('ist der Stift weg, verschiebt ein neu aufgesetzter Finger wieder',
+    Math.abs(base.cx - state.view.cx - 50 / base.zoom) < 0.01, JSON.stringify(state.view));
+
+  // --- Ein bewusstes Verschieben bleibt, auch wenn danach der Stift kommt ---------------------
+  const moved = state.view;
+  await page.waitForTimeout(1300);                    // länger als der Vorlauf, den eine Hand vor dem Stift hat
+  state = await fire([
+    ['pointerdown', 'pen', 7, -200, 100], ['pointermove', 'pen', 7, -180, 100], ['pointerup', 'pen', 7, -180, 100],
+    ['pointerup', 'touch', 43, 150, 100]
+  ]);
+  check('liegt der Finger schon länger, war es Absicht: Die Verschiebung bleibt', same(state.view, moved),
+    JSON.stringify(state.view) + ' statt ' + JSON.stringify(moved));
+
+  // --- Der Stift schwebt -------------------------------------------------------------------------
+  await calm();
+  state = await fire([
+    ['pointermove', 'pen', 7, -150, 60, { hover: true }],
+    ['pointermove', 'pen', 7, -140, 62, { hover: true }],
+    ['pointerdown', 'touch', 44, 220, 180],
+    ['pointermove', 'touch', 44, 280, 240],
+    ['pointerup', 'touch', 44, 280, 240]
+  ]);
+  check('schwebt der Stift dicht über der Fläche, gilt eine Berührung als Handballen', same(state.view, moved));
+  // Ein abgelegter Stift meldet sich weiter, ohne sich zu bewegen: Er sperrt die Finger nicht aus.
+  for (let i = 0; i < 3; i++) {
+    await fire([['pointermove', 'pen', 7, -140 + (i % 2), 62, { hover: true }]]);
+    await page.waitForTimeout(350);
+  }
+  state = await fire([
+    ['pointermove', 'pen', 7, -139, 62, { hover: true }],
+    ['pointerdown', 'touch', 45, 100, 100],
+    ['pointermove', 'touch', 45, 140, 100],
+    ['pointerup', 'touch', 45, 140, 100]
+  ]);
+  check('ein abgelegter Stift, der nur zittert, sperrt die Finger nicht aus',
+    Math.abs(moved.cx - state.view.cx - 40 / moved.zoom) < 0.01, JSON.stringify(state.view));
+
+  // --- Das System nimmt eine Berührung zurück ---------------------------------------------------
+  const kept = state.view;
+  state = await fire([['pointerdown', 'touch', 46, 0, 0], ['pointermove', 'touch', 46, 70, 40]]);
+  const shifted = !same(state.view, kept);
+  state = await fire([['pointercancel', 'touch', 46, 70, 40]]);
+  check('nimmt das System eine Berührung zurück, gilt auch nicht, was sie verschoben hat',
+    shifted && same(state.view, kept), JSON.stringify(state.view));
+
+  // --- Handballen mit zwei Auflagepunkten: kein Zoom ----------------------------------------------
+  state = await fire([
+    ['pointerdown', 'touch', 47, 150, 150], ['pointerdown', 'touch', 48, 230, 170],
+    ['pointermove', 'touch', 47, 120, 150], ['pointermove', 'touch', 48, 290, 180]
+  ]);
+  const zoomed = state.view.zoom !== kept.zoom;
+  state = await fire([
+    ['pointerdown', 'pen', 7, -220, -80], ['pointermove', 'pen', 7, -200, -80], ['pointerup', 'pen', 7, -200, -80],
+    ['pointerup', 'touch', 47, 120, 150], ['pointerup', 'touch', 48, 290, 180]
+  ]);
+  check('zwei Auflagepunkte der Hand zoomen nicht: Auch die Vergrößerung kehrt zurück',
+    zoomed && same(state.view, kept), JSON.stringify(state.view) + ' statt ' + JSON.stringify(kept));
+
+  // --- „Finger zeichnet“: Der Handballen malt nicht mit ---------------------------------------------
+  await calm();
+  await page.evaluate(() => BAO.views.whiteboard.controller().setTouchDraws(true));
+  const inkNow = (await now()).strokes;
+  state = await fire([
+    ['pointerdown', 'touch', 49, 200, 200], ['pointermove', 'touch', 49, 215, 210], ['pointermove', 'touch', 49, 230, 215],
+    ['pointerdown', 'pen', 7, -50, -150], ['pointermove', 'pen', 7, -20, -150], ['pointerup', 'pen', 7, -20, -150],
+    ['pointermove', 'touch', 49, 260, 240], ['pointerup', 'touch', 49, 260, 240]
+  ]);
+  await page.waitForTimeout(150);
+  const afterPalm = await lastStroke();
+  check('mit „Finger zeichnet“ hinterlässt der Handballen keinen Strich – nur der Stift schreibt',
+    (await now()).strokes === inkNow + 1 && Math.abs(afterPalm.points[1] - (kept.cy - 150 / kept.zoom)) < 1,
+    (await now()).strokes - inkNow + ' neue Striche, ' + JSON.stringify(afterPalm.points.slice(0, 3)));
+  await calm();
+  state = await fire([
+    ['pointerdown', 'touch', 50, 0, 200], ['pointermove', 'touch', 50, 30, 205], ['pointermove', 'touch', 50, 60, 200],
+    ['pointerup', 'touch', 50, 60, 200]
+  ]);
+  await page.waitForTimeout(150);
+  check('ohne Stift in der Nähe zeichnet der Finger weiterhin', (await now()).strokes === inkNow + 2 && same(state.view, kept),
+    String((await now()).strokes - inkNow));
+  await page.evaluate(() => BAO.views.whiteboard.controller().setTouchDraws(false));
+
+  check('keine Fehler in der Konsole', errors.length === 0, errors.join(' | '));
+  await context.close();
 }
 
 /* ==========================================================================
@@ -3246,7 +3430,9 @@ async function checkMain(browser) {
     await page.evaluate((s) => BAO.ink.widthAt(s, 0.2) < BAO.ink.widthAt(s, 0.9), stroke));
   check('Zähler in der Kopfzeile folgt', (await page.textContent('.view__title .sub')).includes('1 Strich'));
 
-  // Finger verschiebt – kein Strich
+  // Finger verschiebt – kein Strich. Erst nach einer Pause: Unmittelbar nach dem Stift
+  // gälte die Berührung als Handballen (siehe Abschnitt 14n).
+  await page.waitForTimeout(700);
   const v0 = await viewOf();
   const panPoints = [];
   for (let i = 0; i <= 10; i++) panPoints.push([cx + 100 - i * 12, cy + 100 - i * 6]);
@@ -4625,6 +4811,7 @@ const PARTS = [
   ['14k', checkCsvImport],
   ['14l', checkAccessibility],
   ['14m', checkAutoBackup],
+  ['14n', checkPalm],
   ['15', checkPortable]
 ];
 

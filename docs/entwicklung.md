@@ -209,6 +209,10 @@ Weitere Abschnitte prüfen das Vollbild (Meldungen, Schnellsuche und Dialoge ble
 Genusfarben je Sprache, den CSV-Import und die Zugänglichkeit: verknüpfte Beschriftungen, die Abfolge der
 Überschriften, den Kontrast jedes Textes in beiden Themen, die Kopfzeile und die Leisten des Whiteboards
 bei mehreren Breiten und die Trefferflächen bei Bedienung mit dem Finger.
+Der Abschnitt zum Handballen stellt nach, was beim Schreiben geschieht: Die Hand setzt nach dem Stift
+auf, vor ihm oder während er dicht über der Fläche schwebt; das System nimmt eine Berührung nachträglich
+zurück; ein abgelegter Stift zittert nur. In keinem Fall darf sich die Ansicht verschieben – und ein
+Finger, der wirklich verschieben will, muss es weiterhin können.
 Der Abschnitt zur Sicherung in einen Ordner läuft als einziger über eine http-Adresse (den Server aus
 `tools/serve.mjs`): Den Ordnerdialog des Browsers kann ein Test nicht bedienen, also vertritt ihn ein
 Ordner im privaten Dateisystem des Browsers, und das gibt es nur dort. Geprüft werden das Schreiben nach

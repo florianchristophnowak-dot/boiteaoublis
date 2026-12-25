@@ -248,12 +248,19 @@ Die Fläche unterscheidet, womit sie berührt wird:
 | Stift | schreibt mit dem gewählten Werkzeug – druckempfindlich |
 | ein Finger | verschiebt die Fläche |
 | zwei Finger | zoomen (Pinch) und verschieben zugleich; der Punkt zwischen den Fingern bleibt unter den Fingern |
-| Handballen neben dem Stift | wird ignoriert |
+| Handballen neben dem Stift | wird ignoriert – auch wenn die Hand kurz vor dem Stift aufsetzt |
 | Stift umgedreht oder Seitentaste | radiert |
 | Maus | zeichnet; Mausrad rollt, `Strg + Mausrad` zoomt, mittlere Taste oder `Leertaste` + Ziehen verschiebt |
 
 Für Geräte ohne Stift gibt es unten links den Schalter **„Finger zeichnet“**; zwei Finger verschieben und
 zoomen dann weiterhin.
+
+**Die aufgelegte Hand.** Wer schreibt, legt die Hand auf – die Fläche soll davon nicht wandern. Eine
+Berührung gilt deshalb als Handballen, solange der Stift schreibt, eben noch geschrieben hat oder sich dicht
+über der Fläche bewegt. Setzt die Hand vor dem Stift auf und hat die Fläche schon ein Stück mitgenommen,
+kehrt die Ansicht zurück, sobald der Stift kurz darauf aufsetzt. Der Finger verschiebt weiterhin: Er braucht
+nach dem Schreiben eine gute halbe Sekunde Abstand zum Stift, und die Fläche folgt ihm, sobald er sich ein
+kleines Stück bewegt hat – ein nur aufliegender Finger verschiebt nichts.
 
 ### Der Stift schreibt wie ein Füller
 
