@@ -8,7 +8,7 @@ Quelle der Wahrheit ist `app/js/core/schema.js`.
 ```json
 {
   "kind": "boite-a-oublis.backup",
-  "appVersion": "1.2.0",
+  "appVersion": "1.3.0",
   "schemaVersion": 3,
   "exportedAt": "2026-09-07T18:12:00.000Z",
   "counts": { "subjects": 2, "groups": 2, "…": 0 },

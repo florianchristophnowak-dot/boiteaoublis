@@ -1,0 +1,72 @@
+# Änderungen
+
+Was sich von Version zu Version geändert hat. Die Versionsnummer der laufenden App steht in ihrer Fußzeile
+und in jeder Sicherungsdatei (`appVersion`).
+
+## 1.3.0 – Dezember 2026
+
+Fasst alles zusammen, was seit dem 6. November 2026 unter der Nummer 1.2.0 dazugekommen ist.
+
+### Neu
+
+* **Sicherungsdatei von selbst.** In Chrome und Edge schreibt die App die Sicherungsdatei in einen einmal
+  gewählten Ordner, je Tag eine Datei, die jüngsten 14 bleiben. Verlangt der Browser die Freigabe erneut,
+  sagt die App das, statt still nichts zu schreiben.
+* **Stand der Sicherungsdatei in der Fußzeile.** Ein Klick oder `Strg + S` erstellt die Datei; nach einer
+  Woche ungesicherter Änderungen erinnert die App.
+* **Der Stift schreibt wie ein Füller.** Die Strichbreite folgt dem Druck stufenlos; Maus und Finger
+  schreiben nach dem Tempo.
+* **Korrekturzeichen und Unterstreichung sind ein Werkzeug.** Tippen setzt das Zeichen, waagerechtes Ziehen
+  unterstreicht.
+* **Weitergeben.** Wortliste und Vokabeltest drucken, als Text kopieren, ein Whiteboard als Bild speichern,
+  Tafel, Whiteboard oder Wortbank für die Parallelklasse kopieren.
+* **Genusfarben je Sprache.** Spanische, italienische und deutsche Artikel bekommen die richtige Farbe
+  („el agua“ bleibt feminin); Englisch bleibt ohne Farbe. Die Sprache eines Fachs lässt sich festlegen.
+
+### Verbessert
+
+* **CSV-Import.** Überschriften in mehreren Sprachen, Trennzeichen und Dubletten werden richtig erkannt.
+* **Vollbild.** Meldungen, Schnellsuche, Dialoge und Live-Hilfe bleiben auch im Vollbild des Whiteboards
+  sichtbar.
+* **Vorleseprogramme und Kontrast.** Jedes Feld ist mit seiner Beschriftung verknüpft, Einträge tragen die
+  Sprache ihres Fachs, alle Texte erreichen in beiden Themen den Mindestkontrast.
+* **Schmale Bildschirme und Finger.** Kopfzeile und Leisten des Whiteboards überlappen bei keiner Breite,
+  Trefferflächen sind bei Fingerbedienung mindestens 40 Pixel groß.
+* **Suchen und Tippen.** Suchfelder behalten beim Tippen den Fokus, Enter bestätigt Dialoge, ein schon
+  vorhandener Eintrag wird wiedererkannt statt verdoppelt.
+* **Sicherungsdatei.** Weiterhin lesbar gegliedert, mit viel Handschrift aber weniger als halb so groß.
+
+### Behoben
+
+* **Schutz des Bestands.** Ein unlesbarer, teilweise unlesbarer oder neuerer Bestand wird beim Start nicht
+  mehr stillschweigend ersetzt; die App hält an und fragt. Ein voller Browserspeicher wird mit einer
+  bleibenden Meldung angezeigt. Zwei Fenster überschreiben einander nicht mehr.
+* **Tafel-Tastatur.** Jeder Buchstabe ist Text; Bildschirm leeren und Vollbild liegen auf `Alt + B` und
+  `Alt + F`.
+* **Dialoge.** Tastenkürzel wirken nicht mehr hinter einem offenen Dialog; getippte Eingaben gehen nicht
+  durch ein versehentliches `Esc` verloren.
+* **Löschen.** Wer eine Lerngruppe oder ein Fach löscht, nimmt deren Tafeln und Whiteboards mit.
+* **Dunkles Thema.** Ein Wechsel des Themas wirkt sofort; gedrückte Knöpfe und Meldungen sind lesbar.
+* **Lokaler Webserver.** `npm start` zeigte eine leere Seite.
+
+### Für die Weiterentwicklung
+
+* Schnelle Tests der reinen Logik ohne Browser, ein Prüfablauf auf GitHub für jede Änderung.
+* Der Build ist reproduzierbar; die Selbstprüfung vergleicht die Einzeldatei mit dem Quelltext.
+* Ein Befehl setzt die Versionsnummer an allen Stellen.
+* Handbuch (`README.md`) und Entwicklerwissen (`docs/entwicklung.md`) sind getrennt.
+
+## 1.2.0 – 6. November 2026
+
+* **Whiteboard.** Eine unbegrenzte Fläche für Handschrift: Der Stift schreibt, der Finger verschiebt und
+  zoomt; Stifte, Textmarker, Radierer, Auswahl und Korrekturzeichen.
+
+## 1.1.0 – 10. September 2026
+
+* **Tafel.** Die einfache Grundform: Wörter und Sätze stehen frei auf einer Fläche und lassen sich
+  verschieben, auch im Beamerfenster. Eine Tafel gehört einer Lerngruppe.
+
+## 1.0.0 – 7. September 2026
+
+* Erste Fassung: Wortschatz je Lerngruppe, Satzanfänge, Wortbanken, abgestufte Hilfen und Projektion.
+  Kurz darauf: Artikel farbig nach Genus und eine Lautschrift-Tastatur.
