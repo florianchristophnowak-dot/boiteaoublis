@@ -9,28 +9,63 @@
 
   var util = BAO.util;
 
-  /** Erkennt das wahrscheinlichste Trennzeichen der ersten Zeilen. */
+  /* In dieser Reihenfolge gewinnt bei Gleichstand das frühere Zeichen. */
+  var DELIMITERS = [
+    { char: '\t', label: 'Tabulator' },
+    { char: ';', label: 'Semikolon' },
+    { char: ',', label: 'Komma' },
+    { char: '|', label: 'Senkrechter Strich' }
+  ];
+
+  function delimiterLabel(char) {
+    var found = DELIMITERS.filter(function (d) { return d.char === char; })[0];
+    return found ? found.label : char;
+  }
+
+  /**
+   * Erkennt das Trennzeichen daran, dass es die Zeilen gleichmäßig teilt –
+   * nicht daran, wie oft es vorkommt: In einer Liste mit Tabulatoren stehen
+   * oft mehr Kommas als Tabulatoren („le stage, les stages<Tab>das Praktikum“).
+   */
   function detectDelimiter(text) {
-    var sample = text.split(/\r?\n/).slice(0, 5).join('\n');
-    var candidates = [';', ',', '\t', '|'];
+    var sample = String(text).slice(0, 20000);
     var best = ';';
-    var bestCount = 0;
-    candidates.forEach(function (d) {
-      var count = sample.split(d).length - 1;
-      if (count > bestCount) { bestCount = count; best = d; }
+    var bestScore = 0;
+    DELIMITERS.forEach(function (candidate) {
+      var rows = split(sample, candidate.char).filter(function (r) {
+        return r.some(function (cell) { return String(cell).trim() !== ''; });
+      }).slice(0, 40);
+      if (!rows.length) return;
+      var widths = {};
+      rows.forEach(function (r) { if (r.length > 1) widths[r.length] = (widths[r.length] || 0) + 1; });
+      var even = 0;
+      Object.keys(widths).forEach(function (width) { if (widths[width] > even) even = widths[width]; });
+      var score = even / rows.length;         // Anteil der Zeilen mit derselben Spaltenzahl
+      if (score > bestScore + 1e-9) { bestScore = score; best = candidate.char; }
     });
-    return bestCount === 0 ? ';' : best;
+    return best;
   }
 
   /** Vollständiger CSV-Parser (Anführungszeichen, eingebettete Zeilenumbrüche). */
   function parse(text, delimiter) {
     var d = delimiter || detectDelimiter(text);
+    var rows = split(text, d).filter(function (r) {
+      return r.some(function (cell) { return String(cell).trim() !== ''; });
+    }).map(function (r) {
+      return r.map(function (cell) { return String(cell).trim(); });
+    });
+    return { delimiter: d, rows: rows };
+  }
+
+  /** Zerlegt den Text in Zeilen und Zellen – unbearbeitet, auch leere Zeilen. */
+  function split(text, d) {
     var rows = [];
     var row = [];
     var value = '';
     var inQuotes = false;
     var i = 0;
 
+    text = String(text);
     if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);   // BOM entfernen
 
     while (i < text.length) {
@@ -50,26 +85,19 @@
     }
     row.push(value);
     rows.push(row);
-
-    rows = rows.filter(function (r) {
-      return r.some(function (cell) { return String(cell).trim() !== ''; });
-    }).map(function (r) {
-      return r.map(function (cell) { return String(cell).trim(); });
-    });
-
-    return { delimiter: d, rows: rows };
+    return rows;
   }
 
   /* --- Spaltenzuordnung ---------------------------------------------------- */
 
   var ALIASES = {
-    term:          ['zielwort', 'wort', 'vokabel', 'begriff', 'ausdruck', 'term', 'word', 'expression', 'fremdsprache'],
+    term:          ['zielwort', 'wort', 'vokabel', 'begriff', 'ausdruck', 'term', 'word', 'expression', 'fremdsprache', 'lemma'],
     article:       ['artikel', 'article', 'genus'],
     gram:          ['form', 'formhinweis', 'grammatik', 'plural', 'grammar'],
     collocation:   ['wortverbindung', 'kollokation', 'collocation', 'verbindung'],
     chunk:         ['chunk', 'baustein', 'wendung'],
     explanation:   ['erklaerung', 'erklärung', 'definition', 'explanation', 'umschreibung'],
-    translation:   ['deutsch', 'uebersetzung', 'übersetzung', 'translation', 'german', 'bedeutung'],
+    translation:   ['deutsch', 'uebersetzung', 'übersetzung', 'translation', 'german', 'bedeutung', 'meaning'],
     example:       ['beispiel', 'beispielsatz', 'example', 'satz'],
     pronunciation: ['aussprache', 'lautschrift', 'pronunciation', 'ipa', 'betonung'],
     topics:        ['thema', 'themen', 'topic', 'topics', 'wortfeld'],
@@ -84,26 +112,82 @@
     pronunciation: 'Aussprache', topics: 'Themen', tags: 'Tags', cefr: 'Niveau', status: 'Status'
   };
 
-  /** Ordnet Kopfzeilen automatisch Feldern zu. Rückgabe: { feld: spaltenindex } */
-  function guessMapping(header) {
+  /* Überschriften, die mit einem Feldnamen beginnen, aber etwas anderes
+     meinen – sie werden nicht geraten, nur von Hand zugeordnet. */
+  var NOT_GUESSED = ['wortart', 'wortklasse', 'wortfamilie'];
+
+  function cleanName(name) {
+    return util.fold(name).replace(/[^a-z0-9ß]/g, '');
+  }
+
+  /**
+   * Ordnet Kopfzeilen automatisch Feldern zu. Rückgabe: { feld: spaltenindex }
+   * context (optional): { lang, subjectName } – Sprache und Name des Fachs,
+   * in das importiert wird. Damit versteht die Zuordnung auch Listen mit
+   * Sprachnamen als Überschrift („Französisch;Deutsch“).
+   *
+   * Jede Spalte gehört höchstens einem Feld. Genaue Treffer gehen vor: Bei
+   * „Wortfeld;Wort;Deutsch“ ist „Wort“ das Zielwort, nicht „Wortfeld“.
+   */
+  function guessMapping(header, context) {
+    context = context || {};
+    var names = header.map(cleanName);
     var mapping = {};
-    header.forEach(function (name, index) {
-      var folded = util.fold(name).replace(/[^a-z0-9äöüß]/g, '');
+    var used = {};
+
+    function assign(field, index) {
+      if (mapping[field] !== undefined || used[index]) return false;
+      mapping[field] = index;
+      used[index] = true;
+      return true;
+    }
+
+    // Überschriften, die eine Sprache nennen („Französisch“, „Deutsch“, „Wort (frz.)“)
+    var target = context.lang || '';
+    var subjectName = cleanName(context.subjectName || '');
+    var languageOf = header.map(function (raw, index) {
+      if (subjectName && names[index] === subjectName) return target || 'subject';
+      return BAO.lang ? BAO.lang.guess(raw) : '';
+    });
+
+    // 1. Überschriften, die genau so heißen wie ein Feld
+    names.forEach(function (name, index) {
+      if (languageOf[index]) return;
       Object.keys(ALIASES).forEach(function (field) {
-        if (mapping[field] !== undefined) return;
+        if (ALIASES[field].some(function (alias) { return cleanName(alias) === name; })) assign(field, index);
+      });
+    });
+
+    // 2. Sprachnamen: Die Sprache des Fachs ist das Zielwort, Deutsch die
+    //    Übersetzung. Lernt die Gruppe Deutsch, ist es umgekehrt.
+    var german = target === 'de';
+    languageOf.forEach(function (code, index) {
+      if (!code) return;
+      if (code === 'subject' || (target && code === target)) assign('term', index);
+      else if (code === 'de') assign('translation', index);
+    });
+    languageOf.forEach(function (code, index) {
+      if (!code || used[index]) return;
+      assign(german ? 'translation' : 'term', index);     // eine weitere Sprache
+    });
+
+    // 3. Überschriften, die mit einem Feldnamen beginnen („Beispielsatz 1“, „Bedeutung (dt.)“)
+    names.forEach(function (name, index) {
+      if (used[index] || name.length <= 3 || NOT_GUESSED.indexOf(name) >= 0) return;
+      Object.keys(ALIASES).forEach(function (field) {
         var hit = ALIASES[field].some(function (alias) {
-          var a = util.fold(alias).replace(/[^a-z0-9äöüß]/g, '');
-          return a === folded || (folded.length > 3 && folded.indexOf(a) === 0);
+          var a = cleanName(alias);
+          return a.length >= 4 && name.indexOf(a) === 0;
         });
-        if (hit) mapping[field] = index;
+        if (hit) assign(field, index);
       });
     });
     return mapping;
   }
 
   /** Sieht die erste Zeile nach Spaltenüberschriften aus? */
-  function looksLikeHeader(row) {
-    var mapping = guessMapping(row);
+  function looksLikeHeader(row, context) {
+    var mapping = guessMapping(row, context);
     return Object.keys(mapping).length >= 2;
   }
 
@@ -126,16 +210,58 @@
     return value.split(/[;,/]/).map(function (t) { return t.trim(); }).filter(Boolean);
   }
 
+  /* Vergleichsform eines Eintrags: so, wie er geschrieben dasteht („le stage“,
+     „l’entreprise“), dazu das bloße Zielwort und der Artikel. Groß- und
+     Kleinschreibung und Akzente bleiben bedeutsam – „ou“ ist nicht „où“, und
+     „Essen“ nicht „essen“: Lieber eine Dublette zu viel als ein Wort zu wenig. */
+  function plain(text) {
+    return String(text == null ? '' : text).replace(/[‘’']/g, "'").replace(/\s+/g, ' ').trim();
+  }
+
+  function writtenForm(article, term) {
+    var a = plain(plain(article).replace(/\([^)]*\)/g, ''));
+    var t = plain(term);
+    return { label: a ? (a.charAt(a.length - 1) === "'" ? a + t : a + ' ' + t) : t, term: t, article: a };
+  }
+
+  /* Merkt sich Einträge und findet den, den eine neue Zeile doppeln würde:
+     gleiche Schreibweise samt Artikel – oder gleiches Zielwort, sofern die
+     Artikel einander nicht widersprechen („le tour“ ist nicht „la tour“). */
+  function duplicateIndex() {
+    var byLabel = new Map();
+    var byTerm = new Map();
+    return {
+      add: function (lex) {
+        var form = writtenForm(lex.article, lex.term);
+        if (!form.term) return;
+        if (!byLabel.has(form.label)) byLabel.set(form.label, lex);
+        if (!byTerm.has(form.term)) byTerm.set(form.term, []);
+        byTerm.get(form.term).push({ article: form.article, lex: lex });
+      },
+      find: function (lex) {
+        var form = writtenForm(lex.article, lex.term);
+        if (byLabel.has(form.label)) return byLabel.get(form.label);
+        var same = (byTerm.get(form.term) || []).filter(function (other) {
+          return !form.article || !other.article || form.article === other.article;
+        })[0];
+        return same ? same.lex : null;
+      }
+    };
+  }
+
   /**
    * Wandelt Datenzeilen in Wortschatzeinträge um.
+   * options.skipDuplicates: Zeilen, die es im Bestand oder weiter oben in der
+   * Datei schon gibt, kommen nicht in entries – sie stehen dann nur in duplicates.
    * @returns {{entries: object[], skipped: number, duplicates: object[]}}
    */
-  function toLexemes(rows, mapping, defaults, existing) {
+  function toLexemes(rows, mapping, defaults, existing, options) {
+    options = options || {};
     var entries = [];
     var duplicates = [];
     var skipped = 0;
-    var known = new Map();
-    (existing || []).forEach(function (l) { known.set(util.fold(l.term), l); });
+    var known = duplicateIndex();
+    (existing || []).forEach(known.add);
 
     rows.forEach(function (row) {
       function cell(field) {
@@ -166,8 +292,13 @@
         introducedSchoolYear: defaults.schoolYear || ''
       });
 
-      var clash = known.get(util.fold(term));
-      if (clash) duplicates.push({ entry: entry, existing: clash });
+      var clash = known.find(entry);
+      if (clash) {
+        duplicates.push({ entry: entry, existing: clash });
+        if (options.skipDuplicates) return;
+      } else {
+        known.add(entry);
+      }
       entries.push(entry);
     });
 
@@ -226,6 +357,8 @@
   }
 
   BAO.csv = {
+    DELIMITERS: DELIMITERS,
+    delimiterLabel: delimiterLabel,
     detectDelimiter: detectDelimiter,
     parse: parse,
     guessMapping: guessMapping,

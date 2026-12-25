@@ -33,6 +33,7 @@
 
   var listeners = [];
   var ticker = null;
+  var autoDue = 0;             // Uhrzeit (ms), zu der die Automatik weiterschaltet
 
   function subscribe(fn) {
     listeners.push(fn);
@@ -131,8 +132,9 @@
     var store = BAO.store.getState();
     var bank = bankId ? select.bank(store, bankId) : null;
 
-    // Es gibt nur eine Leinwand: Eine laufende Tafel gibt sie hier ab.
+    // Es gibt nur eine Leinwand: Eine laufende Tafel gibt sie hier ab, ein Whiteboard ebenso.
     if (BAO.board && BAO.board.isActive()) BAO.board.stop();
+    if (BAO.whiteboardBeam && BAO.whiteboardBeam.isActive()) BAO.whiteboardBeam.stop();
     output.setHint(output.DEFAULT_HINT);
 
     state.active = true;
@@ -189,7 +191,7 @@
     var total = totalSlides();
     if (!total) return;
     state.index = util.clamp(index, 0, total - 1);
-    state.auto.remaining = state.auto.seconds;
+    restartCountdown();
     state.auto.reachedEnd = false;
     renderAll({ reason: reason || 'navigate', relayout: false });
   }
@@ -283,11 +285,19 @@
 
   /* --- Automatisches Weiterschalten ------------------------------------------ */
 
+  /* Die Restzeit folgt der Uhr, nicht der Zahl der Takte: Ein Fenster im
+     Hintergrund bekommt vom Browser seltener einen Takt, und die Seiten
+     würden sonst später wechseln als eingestellt. */
+  function restartCountdown() {
+    state.auto.remaining = state.auto.seconds;
+    autoDue = Date.now() + state.auto.seconds * 1000;
+  }
+
   function tick() {
     if (!state.auto.playing) return;
-    state.auto.remaining -= TICK_MS / 1000;
+    state.auto.remaining = Math.max(0, (autoDue - Date.now()) / 1000);
     if (state.auto.remaining <= 0) {
-      state.auto.remaining = state.auto.seconds;
+      restartCountdown();
       next(true);
       return;
     }
@@ -305,7 +315,7 @@
       return false;
     }
     state.auto.playing = true;
-    state.auto.remaining = state.auto.seconds;
+    restartCountdown();
     if (ticker) clearInterval(ticker);
     ticker = setInterval(tick, TICK_MS);
     renderAll({ reason: 'play', relayout: false });
@@ -323,7 +333,7 @@
 
   function setSeconds(seconds) {
     state.auto.seconds = util.clamp(Math.round(seconds), 5, 600);
-    state.auto.remaining = state.auto.seconds;
+    restartCountdown();
     BAO.store.commit('Intervall der Automatik', function (draft) {
       draft.settings.autoAdvanceSeconds = state.auto.seconds;
     }, { undoable: false });

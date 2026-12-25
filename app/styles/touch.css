@@ -1,0 +1,45 @@
+/* ==========================================================================
+   Boîte à Oublis – Bedienung mit dem Finger
+   Gilt nur, wo der Finger das Hauptzeigegerät ist: Tablet, Convertible im
+   Tablet-Betrieb, interaktive Tafel ohne Maus. Schaltflächen und Felder
+   werden dort 44 px hoch, kleine Zeichen bekommen eine Fläche, die man
+   trifft. Mit Maus oder Trackpad ändert sich nichts.
+
+   Die Datei steht hinter allen anderen Bildschirm-Stilen, damit ihre Maße
+   gelten, ohne dass eine Regel verschärft werden muss.
+   ========================================================================== */
+@media (pointer: coarse) {
+  :root { --hit: 44px; --foot-h: 40px; }
+
+  .btn--sm { min-height: 40px; padding: 0 var(--sp-3); }
+  .btn--icon.btn--sm { width: 40px; padding: 0; }
+  .filterbar .btn { min-height: 40px; }
+  input[type="checkbox"], input[type="radio"] { width: 24px; height: 24px; }
+
+  .fav { min-width: 40px; min-height: 40px; }
+  .rail__item, .picker__item { min-height: 44px; }
+  .ctx-select select { min-height: 40px; }
+  .bulkbar select { min-height: 40px; }
+  .form-more summary { padding: 10px 0; }
+  .appfoot__backup { min-height: 32px; padding-left: var(--sp-3); padding-right: var(--sp-3); }
+
+  /* Schlagwörter: das Kreuz zum Entfernen und das Eingabefeld daneben */
+  .tag-input input { min-height: 36px; }
+  .tag-input .chip button, .chip--tag button { min-width: 32px; min-height: 32px; }
+
+  /* Whiteboard: Die Leisten liegen über der Schreibfläche und bleiben
+     deshalb kompakter als der Rest – geschrieben wird mit dem Stift. */
+  .wb-swatch { width: 32px; height: 32px; }
+  .wb-width { width: 40px; height: 36px; }
+  .wb-stamp { width: 44px; height: 38px; }
+  .wb-ustyle { width: 48px; height: 36px; }
+  .wb-seg button { min-height: 36px; padding: 4px 12px; }
+  .wb-options .btn--sm { min-height: 36px; }
+  .wb-zoom button { min-width: 40px; height: 40px; }
+}
+
+/* Die Werkzeugleiste am linken Rand wächst nur dort, wo sie senkrecht steht. */
+@media (pointer: coarse) and (min-width: 761px) {
+  .wb-tool { width: 44px; height: 44px; }
+  .wb-options { left: 70px; }
+}

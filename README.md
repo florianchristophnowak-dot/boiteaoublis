@@ -2,7 +2,7 @@
 
 **An der Tafel sammeln, Wortschatz aufbauen, sauber projizieren.**
 Eine eigenständige, vollständig lokale Browser-App für den Fremdsprachenunterricht.
-Version 1.2.0 · © Florian Nowak
+Version 1.3.0 · © Florian Nowak
 
 Boîte à Oublis ist keine Vokabelverwaltung, sondern ein Unterrichtswerkzeug. Sie verbindet
 
@@ -50,8 +50,27 @@ oder unter Windows `serve.cmd`. Voraussetzung ist eine Node.js-Installation.
 
 ### Empfohlene Browser
 
-Aktuelle Versionen von Chrome, Edge oder Firefox. Für das eigene Beamerfenster müssen Pop-ups für
-die Seite erlaubt sein – wird das Fenster blockiert, meldet die App das und bietet den Vollbildmodus an.
+Chrome oder Edge in aktueller Version. In ihrem gemeinsamen Kern (Chromium) wird die App geprüft, und nur
+dort gibt es die Sicherung von selbst in einen Ordner. Firefox und Safari sind nicht Teil des Testlaufs.
+Für das eigene Beamerfenster müssen Pop-ups für die Seite erlaubt sein – wird das Fenster blockiert, meldet
+die App das und bietet den Vollbildmodus an.
+
+### Finger, Tastatur, Vorleseprogramm, kleines Fenster
+
+* **Mit dem Finger:** Wo der Finger das Hauptzeigegerät ist – Tablet, Convertible im Tablet-Betrieb –,
+  werden Schaltflächen und Felder 44 px hoch, die kleinen Knöpfe der Zeilen 40 px, Kästchen 24 px. Mit Maus
+  oder Trackpad bleibt die Oberfläche so kompakt wie bisher. Die Leisten des Whiteboards wachsen nur
+  maßvoll mit, weil sie über der Schreibfläche liegen.
+* **Mit einem Vorleseprogramm:** Jedes Feld ist mit seiner Beschriftung verknüpft und heißt deshalb
+  „Zielwort oder Ausdruck“ statt wie sein Beispieltext. Einträge tragen die Sprache ihres Fachs, die
+  Übersetzung ist als Deutsch gekennzeichnet – *le stage* wird französisch ausgesprochen, *das Praktikum*
+  deutsch. Überschriften folgen ohne Sprung aufeinander, eine Leerstelle wird als „Leerstelle“ vorgelesen,
+  ein Element der Tafel heißt, wie es an der Tafel steht.
+* **Kontrast:** Alle Texte der Oberfläche und der projizierten Fläche erreichen im hellen wie im dunklen
+  Thema mindestens 4,5 : 1.
+* **Kleines Fenster:** Auf dem Laptop mit 1280 Bildpunkten Breite, mit aufgeklappter Seitenleiste oder
+  hochkant auf dem Tablet kürzen sich Kopfzeile und Leisten, statt sich zu überdecken. Auch auf Handybreite
+  ragt nichts über den Rand – gedacht ist die App aber für Laptop, Tablet und Beamer.
 
 ---
 
@@ -70,7 +89,8 @@ die Seite erlaubt sein – wird das Fenster blockiert, meldet die App das und bi
 1. **Whiteboards → Neues Whiteboard**, Titel eingeben.
 2. Mit dem Stift schreiben. Ein Finger verschiebt die Fläche, zwei Finger zoomen.
 3. Links das Werkzeug wählen: Stift, Marker, Textmarker, Korrekturzeichen (samt Unterstreichungen), Radierer, Auswahl.
-4. **Vollbild** (`F`) für den Beamer-Bildschirm.
+4. **Beamerfenster** öffnet ein zweites Fenster; dieses auf den Beamer-Bildschirm ziehen und dort `F` drücken.
+   Die Klasse sieht die Fläche, die Werkzeuge bleiben auf dem Laptop. Mit nur einem Bildschirm: **Vollbild** (`F`).
 
 ### Mit einer Wortbank (vollständige Ansicht)
 
@@ -85,7 +105,7 @@ die Seite erlaubt sein – wird das Fenster blockiert, meldet die App das und bi
 |---|---|
 | `Strg + K` | Schnellsuche über den gesamten Bestand |
 | `Strg + L` | Live-Hilfe einblenden |
-| `Strg + B` | Beamerfenster öffnen / schließen |
+| `Strg + B` | Beamerfenster öffnen / schließen – es zeigt, was zuletzt geöffnet wurde: Tafel, Whiteboard oder Wortbank |
 | `Strg + Z` / `Strg + Umschalt + Z` | Rückgängig / Wiederherstellen (in einem Textfeld: die Tipparbeit dort) |
 | `Strg + S` | Sicherungsdatei erstellen |
 | `Alt + 1 … 9` | Ansicht wechseln |
@@ -109,6 +129,7 @@ oder einen Klick daneben – der Dialog fragt erst nach; ein zweites `Esc` verwi
 | `+` `−` `0` · `F` | Zoom · Vollbild |
 | `Strg + Mausrad` · `Leertaste` + Ziehen | zoomen · Fläche verschieben |
 | `Entf` / `Esc` | Auswahl löschen / aufheben |
+| `Strg + B` · im Beamerfenster `F` | Beamerfenster öffnen oder schließen · dort Vollbild |
 
 | In der Wortbank-Projektion (Steuerfenster **und** Beamerfenster) | |
 |---|---|
@@ -229,12 +250,19 @@ Die Fläche unterscheidet, womit sie berührt wird:
 | Stift | schreibt mit dem gewählten Werkzeug – druckempfindlich |
 | ein Finger | verschiebt die Fläche |
 | zwei Finger | zoomen (Pinch) und verschieben zugleich; der Punkt zwischen den Fingern bleibt unter den Fingern |
-| Handballen neben dem Stift | wird ignoriert |
+| Handballen neben dem Stift | wird ignoriert – auch wenn die Hand kurz vor dem Stift aufsetzt |
 | Stift umgedreht oder Seitentaste | radiert |
 | Maus | zeichnet; Mausrad rollt, `Strg + Mausrad` zoomt, mittlere Taste oder `Leertaste` + Ziehen verschiebt |
 
 Für Geräte ohne Stift gibt es unten links den Schalter **„Finger zeichnet“**; zwei Finger verschieben und
 zoomen dann weiterhin.
+
+**Die aufgelegte Hand.** Wer schreibt, legt die Hand auf – die Fläche soll davon nicht wandern. Eine
+Berührung gilt deshalb als Handballen, solange der Stift schreibt, eben noch geschrieben hat oder sich dicht
+über der Fläche bewegt. Setzt die Hand vor dem Stift auf und hat die Fläche schon ein Stück mitgenommen,
+kehrt die Ansicht zurück, sobald der Stift kurz darauf aufsetzt. Der Finger verschiebt weiterhin: Er braucht
+nach dem Schreiben eine gute halbe Sekunde Abstand zum Stift, und die Fläche folgt ihm, sobald er sich ein
+kleines Stück bewegt hat – ein nur aufliegender Finger verschiebt nichts.
 
 ### Der Stift schreibt wie ein Füller
 
@@ -279,13 +307,35 @@ Textmarkerfarben passen sich hellem und dunklem Papier an.
 ### Fläche und Daten
 
 Der Hintergrund ist Blanko, Linien, Kästchen oder Punkte. `F` schaltet das Vollbild ein, `+` `−` `0` steuern
-den Zoom, **Einpassen** holt alles Geschriebene ins Bild. Ein Whiteboard gehört wie eine Tafel einer
-Lerngruppe; die Übersicht zeigt eine Vorschau jedes Whiteboards. Die Striche liegen im gewöhnlichen Bestand:
-automatisch lokal gespeichert, in Export und Import enthalten und mit `Strg + Z` rückgängig – Strich für Strich.
+den Zoom, **Einpassen** holt alles Geschriebene ins Bild. Auch im Vollbild bleibt alles erreichbar:
+Meldungen, die Schnellsuche (`Strg + K`) und die Live-Hilfe (`Strg + L`) erscheinen über der Fläche. Wer
+sehr lange ohne abzusetzen schreibt, merkt nichts davon, dass die App den Strich nach 6.000 Stellen
+teilt – die Tinte folgt dem Stift weiter. Ein Whiteboard gehört wie eine Tafel einer
+Lerngruppe; die Übersicht zeigt eine Vorschau jedes Whiteboards. Die Striche gehören zum Bestand wie alles
+andere: automatisch lokal gespeichert, in Export und Import enthalten und mit `Strg + Z` rückgängig – Strich
+für Strich. Eine Obergrenze für die Menge an Handschrift gibt es praktisch nicht mehr, und das Schreiben
+bleibt auch mit Zehntausenden Strichen flüssig (mehr dazu unter „Datensicherung“, Abschnitt „Handschrift“).
 
 **Als Bild speichern** (Pfeilsymbol in der Übersicht und im Kopf des Whiteboards) schreibt alles
 Geschriebene als PNG-Datei – nicht nur den sichtbaren Ausschnitt, stets hell wie auf Papier und in
 doppelter Auflösung. So kommt ein Tafelbild aufs Arbeitsblatt oder auf die Lernplattform.
+
+### Auf den Beamer
+
+**Beamerfenster** im Kopf des Whiteboards (oder `Strg + B`) öffnet ein zweites Fenster für den
+Beamer-Bildschirm; `F` setzt es dort ins Vollbild. Es zeigt die Fläche so, wie sie auf dem Laptop zu sehen
+ist – **denselben Ausschnitt, dieselbe Tinte und jeden Strich schon, während er entsteht.** Werkzeugleisten,
+Auswahl, Lasso und Radierkreis bleiben auf dem Laptop; verschieben und zoomen gilt für beide.
+
+* **Die Klasse sieht genau den Ausschnitt des Laptops, nicht mehr.** Haben Laptop und Beamer verschiedene
+  Seitenverhältnisse, bleibt neben der Fläche ein dunkler Rand. Was außerhalb des eigenen Bildes liegt – ein
+  Lösungsvorschlag am Rand etwa –, bleibt verborgen, bis die Fläche dorthin geschoben wird.
+* **Es gibt nur eine Leinwand.** Das Beamerfenster zeigt, was zuletzt geöffnet wurde: Wer von der Tafel ins
+  Whiteboard wechselt, zeigt das Whiteboard; wer eine Wortbank projiziert, zeigt die Wortbank.
+* **Das Bild bleibt stehen**, wenn die Ansicht des Whiteboards verlassen wird – etwa um ein Wort
+  nachzuschlagen. Erst eine Tafel, eine Wortbank oder ein anderes Whiteboard löst es ab.
+* Blockiert der Browser das zweite Fenster, meldet die App das. Mit nur einem Bildschirm bleibt das
+  **Vollbild** (`F`): Dort sind die Leisten zu sehen, alles andere nicht.
 
 ---
 
@@ -350,11 +400,28 @@ Längenzeichen sowie Diakritika. Das zum Fach passende Register ist vorgewählt.
 
 ### Genus und Artikelfarben
 
-Das Genus wird zuerst am Artikel selbst erkannt (`le`, `la`, `un`, `une`, `el`, `il`, `der`, `die`, `das` …),
-sonst am Formhinweis (`m.`, `f.`, `n.`, auch `masculin`, `weiblich`, `neutrum`). Mehrdeutige Artikel wie
-`l’`, `les` oder `des` richten sich nach dem Formhinweis – deshalb steht bei `l’entreprise` im Feld
-*Formhinweis* ein `f.`. Gibt es keinen Anhaltspunkt, bleibt der Artikel neutral grau: **lieber keine Farbe
-als eine falsche.** Sprachen ohne Artikelgenus (Englisch) bleiben davon unberührt.
+Maskulin ist blau, feminin rot, neutrum grün. Welcher Artikel welches Genus zeigt, hängt von der
+**Sprache des Fachs** ab – `le` ist französisch maskulin, italienisch aber feminin Plural:
+
+| Sprache | Artikel mit Farbe | ohne Farbe, solange der Formhinweis fehlt |
+|---|---|---|
+| Französisch | `le` `un` `du` `au` · `la` `une` | `l’` `les` `des` |
+| Spanisch | `el` `un` `los` `unos` · `la` `una` `las` `unas` | – |
+| Italienisch | `il` `lo` `un` `uno` `i` `gli` · `la` `una` `un’` `le` | `l’` |
+| Portugiesisch | `o` `um` `os` `uns` · `a` `uma` `as` `umas` | – |
+| Deutsch | `der` · `die` `eine` · `das` | `ein`; `die` mit dem Hinweis `Pl.` |
+| Niederländisch | `het` (neutrum) | `de` |
+
+Der **Formhinweis hat das letzte Wort** (`m.`, `f.`, `n.`, auch `masculin`, `weiblich`, `neutrum`):
+`el agua` mit `f.` wird rot, `l’entreprise` mit `f.` ebenso, `les horaires` mit `m. pl.` blau. Der Hinweis
+darf auch gleich hinter dem Artikel stehen (`l’ (m.)`). Die häufigsten spanischen Feminina mit `el`
+(`el agua`, `el aula`, `el hambre` …) erkennt die App von selbst. `le / la` behält beide Farben. Gibt es
+keinen Anhaltspunkt, bleibt der Artikel neutral grau: **lieber keine Farbe als eine falsche.** Englisch
+und andere Sprachen ohne Artikelgenus bleiben ungefärbt – auch wenn im Formhinweis `n.` für *noun* steht.
+
+Die Sprache erkennt die App am Namen des Fachs („Französisch“, „Spanisch“, „DaZ“ …). Wer ein Fach anders
+nennt, wählt sie unter *Lerngruppen → Fach bearbeiten → Sprache der Einträge*. Ist die Sprache unbekannt,
+gilt eine gemeinsame Tabelle der häufigsten Artikel.
 
 Die Farben gelten überall gleich – in der Projektion, in der Wortschatzliste und im Wortbank-Editor.
 Auf dunklem Hintergrund werden dieselben Farben aufgehellt, damit sie lesbar bleiben.
@@ -429,7 +496,7 @@ Die Projektionsansicht ist bewusst reduziert: keine Bedienelemente, kein Menü, 
 
 1. **Eigenes Beamerfenster** (bevorzugt): ein zweites Browserfenster, das auf den zweiten Bildschirm gezogen
    und dort mit `F` (bei einer Tafel: `Alt + F`) in den Vollbildmodus gesetzt wird. Es zeigt immer denselben
-   Stand wie die Steuerung.
+   Stand wie die Steuerung. Dasselbe Fenster zeigt auch eine Tafel oder die Fläche eines Whiteboards.
 2. **Vollbild-Überlagerung**: Wenn der Browser das Pop-up blockiert oder nur ein Bildschirm zur Verfügung
    steht, blendet die App die Projektion als Vollbild über die eigene Oberfläche.
 
@@ -441,16 +508,19 @@ was die Lernenden sehen.
 Abschnittsweise, nie fließend. Intervall frei wählbar (Voreinstellungen 20–90 s), sofortiges Pausieren und
 Fortsetzen, Vor- und Zurückspringen, verständliche Fortschrittsanzeige. Am Ende bleibt die letzte Seite
 stehen – ein Neustart passiert nur, wenn er ausdrücklich eingeschaltet ist. Der **Abschreibmodus** friert die
-Seite ein und blockiert die Automatik. Eine **Live-Hilfe pausiert automatisch**. Systemweit reduzierte
-Bewegung (`prefers-reduced-motion`) schaltet alle Übergänge ab.
+Seite ein und blockiert die Automatik. Eine **Live-Hilfe pausiert automatisch**. Die Restzeit folgt der
+Uhr: Auch wenn das Steuerfenster im Hintergrund liegt und der Browser es bremst, wechseln die Seiten zur
+eingestellten Zeit. Systemweit reduzierte Bewegung (`prefers-reduced-motion`) schaltet alle Übergänge ab.
 
 ---
 
 ## 8. Datensicherung
 
-Alles liegt im lokalen Speicher des Browsers (`localStorage`, Schlüssel `bao.state.v1`) und wird nach jeder
-Änderung automatisch gesichert. Die Fußzeile zeigt den Speicherstand. Kann der Browser nicht speichern,
-bleibt unter der Kopfzeile eine Meldung stehen, bis es wieder klappt (siehe „Wenn etwas nicht stimmt“).
+Alles liegt im Browser auf diesem Rechner und wird nach jeder Änderung automatisch gesichert: Wörter,
+Tafeln und Einstellungen im lokalen Speicher (`localStorage`, Schlüssel `bao.state.v1`), die Striche der
+Whiteboards in der Datenbank des Browsers (IndexedDB, Datenbank `bao.ink`). Die Fußzeile zeigt den
+Speicherstand. Kann der Browser nicht speichern, bleibt unter der Kopfzeile eine Meldung stehen, bis es
+wieder klappt (siehe „Wenn etwas nicht stimmt“).
 
 Der Browserspeicher ist aber kein Tresor: Wird er geleert oder der Rechner gewechselt, hilft nur eine
 **Sicherungsdatei**. Deshalb steht ihr Stand ebenfalls in der Fußzeile („Sicherungsdatei: heute“ oder
@@ -458,12 +528,62 @@ Der Browserspeicher ist aber kein Tresor: Wird er geleert oder der Rechner gewec
 die Datei. Laufen eine Woche lang Änderungen ohne Datei auf, erinnert die App beim Start daran –
 höchstens einmal am Tag.
 
+### Handschrift
+
+Die Striche der Whiteboards liegen in der Datenbank des Browsers. Sie fasst ein Vielfaches dessen, was in
+den lokalen Speicher passt – der war früher nach rund 4.000 Strichen voll. Unter **Daten** steht in der
+Zeile *Handschrift*, wo die Striche liegen, wie viele es sind und wie viel Platz der Browser dafür hergibt.
+
+* **Der Umzug geschieht von selbst**, beim ersten Start mit dieser Programmversion und ohne Rückfrage. An
+  der Bedienung ändert sich nichts.
+* **Die Sicherungsdatei enthält weiterhin alles**, auch jeden Strich. Mit sehr viel Handschrift wird sie
+  entsprechend groß: 20.000 Striche ergeben eine Datei von gut 20 MB.
+* **Die Sicherungsdatei ist für die Handschrift besonders wichtig.** Seine Datenbank darf der Browser
+  leeren, wenn der Platz auf dem Gerät knapp wird. Die App bittet ihn, das nicht zu tun; zusagen muss er es
+  nicht. Was dann geschieht, steht unter „Wenn etwas nicht stimmt“.
+* **Gibt der Browser keine Datenbank her** – das kommt im privaten Fenster vor und je nach Browser beim
+  Start per Doppelklick –, bleiben die Striche wie bisher im lokalen Speicher. Dann gilt auch die alte
+  Grenze, und unter *Daten* steht „… Striche im lokalen Speicher“.
+* **Überall dieselbe Programmversion benutzen.** Eine ältere Programmdatei (bis 1.2.0) öffnet den Bestand
+  nach dem Umzug nur noch zum Ansehen und liest Sicherungsdateien aus dieser Version nicht ein. Wer die App
+  auch vom Stick oder auf einem zweiten Rechner startet, tauscht die Datei dort ebenfalls aus.
+
+### Von selbst in einen Ordner (Chrome und Edge)
+
+Unter **Daten → Von selbst in einen Ordner → Ordner wählen …** lässt sich einmal ein Ordner bestimmen, am
+besten auf dem Stick oder in der Schul-Cloud. Von da an schreibt die App die Sicherungsdatei selbst hinein:
+
+* etwa 20 Sekunden nach der letzten Änderung, bei durchgehender Arbeit spätestens nach drei Minuten, und
+  wenn man in ein anderes Fenster wechselt;
+* **je Tag eine Datei** `boite-a-oublis_auto_JJJJ-MM-TT.json`. Ein Fehler von heute überschreibt also nicht
+  die Datei von gestern. Aufbewahrt werden die jüngsten 14 Tage; ältere Tagesdateien entfernt die App.
+  Alles andere im Ordner rührt sie nicht an;
+* `Strg + S` und der Klick in der Fußzeile schreiben dann sofort in diesen Ordner statt in den
+  Download-Ordner. **Alle Daten exportieren** lädt weiterhin eine Datei herunter.
+
+Der Browser fragt beim Wählen, ob die Seite den Ordner bearbeiten darf. **Nach einem Neustart des Browsers
+kann er diese Freigabe erneut verlangen.** Die App schreibt dann nicht still ins Leere: Sie meldet es beim
+Start, die Fußzeile zeigt „Ordner für die Sicherung freigeben“, und ein Klick darauf (oder `Strg + S`) holt
+die Freigabe zurück. Wer in der Rückfrage des Browsers die dauerhafte Erlaubnis wählt, wird nicht wieder
+gefragt. Ist der Ordner einmal nicht erreichbar – Stick abgezogen, Laufwerk voll –, steht das ebenfalls in
+der Fußzeile, und der Bestand gilt weiter als ungesichert.
+
+Solange die App wegen eines beschädigten, neueren oder geteilten Bestands angehalten ist (siehe „Wenn etwas
+nicht stimmt“), schreibt sie nicht in den Ordner; `Strg + S` gibt dann eine Datei in die Hand.
+
+Firefox und Safari bieten die Schnittstelle dafür nicht an (File System Access API). Dort bleibt es beim
+Herunterladen, und die Datenansicht sagt das. Welcher Ordner gewählt ist, merkt sich der Browser in seiner
+IndexedDB – es steht nicht im Bestand und wandert nicht mit auf einen anderen Rechner.
+
 ### Export
 
 **Daten → Alle Daten exportieren** (oder `Strg + S`) schreibt eine Datei
 `boite-a-oublis_JJJJ-MM-TT_hhmm.json` mit dem gesamten Bestand samt Tafeln, Whiteboards und Einstellungen.
+Die Datei ist gegliedert und mit einem Texteditor lesbar; nur die Zahlenreihen der Handschrift stehen je
+Strich in einer Zeile – das hält sie bei viel Handschrift auf gut einem Drittel der früheren Größe.
 Zusätzlich lässt sich der Wortschatz einer Lerngruppe als CSV ausgeben. Die Ansicht *Daten* zeigt, wie
-voll der Browserspeicher ist – am meisten Platz brauchen Whiteboards mit viel Handschrift.
+voll der lokale Speicher des Browsers ist. Die Handschrift zählt dabei nicht mit, solange sie in der
+Datenbank liegt.
 
 ### Import
 
@@ -475,6 +595,7 @@ Verweise) und zeigt dann einen Vergleich „jetzt / in der Datei“. Erst danach
 |---|---|
 | **Zusammenführen** | Vorhandenes bleibt, Neues kommt hinzu; bei gleicher Kennung gewinnt der jüngere Stand |
 | **Wiederherstellen** | Der jetzige Bestand wird vollständig ersetzt (mit zusätzlicher Rückfrage) |
+| **Nur die Handschrift übernehmen** | Erscheint nur, wenn die Datei Striche für Whiteboards enthält, die hier leer sind. Allein diese Striche kommen hinzu; alles andere bleibt, wie es jetzt ist |
 | **Abbrechen** | Es passiert nichts |
 
 Vor jedem schreibenden Import wird eine **Sicherheitskopie** des bisherigen Standes abgelegt
@@ -493,6 +614,8 @@ Die App überschreibt nichts stillschweigend. In diesen Fällen meldet sie sich:
 | **Der gespeicherte Bestand lässt sich nicht lesen** | Die App hält beim Start an und fragt: Sicherungsdatei einlesen oder neu beginnen. Die beschädigten Daten bleiben erhalten und lassen sich als Datei sichern. |
 | **Teile des Bestands waren unlesbar** | Die App nennt die Reparaturen, bevor sie etwas speichert. Der unveränderte Stand bleibt erhalten. |
 | **Der Bestand stammt aus einer neueren Programmversion** | Er wird nur zum Ansehen geöffnet; dieses Fenster speichert nichts. Mit der neueren Programmdatei geht es wie gewohnt weiter. |
+| **Die Handschrift lässt sich gerade nicht lesen** | Die Datenbank des Browsers antwortet beim Start nicht. Wörter, Tafeln und Einstellungen sind vollständig da; die App hält an und fragt. Meist hilft **Neu laden** oder alle Fenster der App zu schließen und sie neu zu öffnen. Wer ohne die Handschrift weiterarbeitet, hat leere Whiteboards vor sich; der unveränderte Stand liegt dann unter *Daten* beiseite, und über ihn bleiben die Striche erreichbar. |
+| **Die Handschrift ist nicht mehr zu finden** | Der Browser hat seine Datenbank geleert – weil Browserdaten gelöscht wurden oder der Platz auf dem Gerät knapp war. Wörter, Tafeln und Einstellungen sind vollständig da. **Handschrift aus einer Sicherungsdatei holen** übernimmt aus der Datei nur die Striche der betroffenen Whiteboards; alles andere bleibt, wie es jetzt ist. Das geht auch später noch: Beim Einlesen einer Sicherungsdatei unter *Daten* steht dann **Nur die Handschrift übernehmen** zur Wahl. |
 | **Die App ist in zwei Fenstern oder Tabs offen** | Was im einen gespeichert wird, erscheint im anderen. Jedes Fenster behält Fach und Lerngruppe. Haben beide Ungespeichertes, fragt die App, welcher Stand gilt – oder führt beide zusammen. |
 
 Was die App dabei nicht überschreibt, legt sie als **beiseitegelegten Stand** ab. Unter *Daten* lässt er
@@ -507,10 +630,18 @@ Tafeln und Whiteboards eingeschlossen.
 
 ### CSV-Import
 
-Für vorhandene Listen aus Tabellenprogrammen. Trennzeichen (`;` `,` Tabulator `|`) und Spalten werden
-erkannt – gängige Überschriften wie *Zielwort, Artikel, Deutsch, Wortverbindung, Chunk, Erklärung,
-Beispiel, Aussprache, Thema, Tags, Niveau, Status* werden automatisch zugeordnet. Die Zuordnung ist vor
-dem Import sichtbar und änderbar, mit Vorschau.
+Für vorhandene Listen aus Tabellenprogrammen. Die App erkennt das Trennzeichen (Tabulator, `;`, `,`, `|`)
+daran, dass es die Zeilen gleichmäßig teilt – Kommas im Text stören eine Liste mit Tabulatoren also
+nicht. Gängige Überschriften werden zugeordnet: *Zielwort, Artikel, Deutsch, Wortverbindung, Chunk,
+Erklärung, Beispiel, Aussprache, Thema, Tags, Niveau, Status* ebenso wie Sprachnamen
+(„Französisch;Deutsch“, „Wort (frz.);Bedeutung (dt.)“).
+
+Vor dem Import zeigt der Dialog eine Vorschau und sagt, was geschehen wird: wie viele Zeilen neu sind,
+wie viele es schon gibt und wie viele kein Zielwort haben. Ändern lassen sich das **Trennzeichen**, der
+Schalter **Erste Zeile ist Überschrift** und die Zuordnung jeder Spalte. **Dubletten überspringen** ist
+voreingestellt. Als Dublette gilt nur, was genauso geschrieben ist wie ein vorhandener Eintrag oder eine
+frühere Zeile der Datei, mit oder ohne Artikel – „le tour“ und „la tour“ bleiben zwei Wörter, „où“ ist
+nicht „ou“.
 
 Für den Alltag gibt es außerdem **Mehrere Zeilen einfügen**: eine Zeile je Eintrag, getrennt durch
 `=`, `–`, `-`, Semikolon oder Tabulator.
@@ -524,180 +655,26 @@ schon im Browserspeicher, öffnet ihn die ältere Programmdatei nur zum Ansehen.
 
 ---
 
-## 9. Projektstruktur
-
-```
-boite-a-oublis/
-├── start.cmd                     Windows-Start (öffnet die portable Datei)
-├── serve.cmd                     optionaler lokaler Webserver
-├── dist/boite-a-oublis.html      portable Einzeldatei (erzeugt aus app/)
-├── app/                          Quelltext der Anwendung
-│   ├── index.html                Grundgerüst, lädt alle Bausteine in fester Reihenfolge
-│   ├── assets/icon.svg
-│   ├── styles/
-│   │   ├── tokens.css            Farben, Abstände, Typografie (hell und dunkel)
-│   │   ├── base.css              Reset und wiederkehrende Bedienelemente
-│   │   ├── shell.css             Kopfzeile, Navigation, Inhalt, Fußzeile
-│   │   ├── views.css             die einzelnen Ansichten
-│   │   ├── whiteboard.css        Whiteboard: Fläche, Werkzeugleisten, Tintenfarben
-│   │   ├── projection.css        Rahmen der Projektion in der Lehreransicht
-│   │   └── print.css             Wortliste und Vokabeltest auf dem Papier
-│   └── js/
-│       ├── core/                 util, storage, schema, migrations, store,
-│       │                         selectors, search, csv, backup,
-│       │                         stock (Bestandspflege: wiedererkennen, kopieren, entfernen)
-│       ├── data/seed.js          Beispieldaten
-│       ├── ui/                   toast, modal, components, ipa (Lautschrift-Tastatur),
-│       │                         print (Wortliste, Vokabeltest), handover (Kopie für die Parallelklasse),
-│       │                         safeguard (Meldungen und Rückfragen zum Schutz des Bestands)
-│       ├── projection/           stage-style, deck, render, output, session,
-│       │                         board (freie Fläche)
-│       ├── whiteboard/           ink (Geometrie: Treffer, Radieren, Lasso),
-│       │                         canvas (Zeichnen, Stift/Finger/Maus, Werkzeuge),
-│       │                         export (Whiteboard als Bild)
-│       ├── views/                dashboard, vocab, starters, banks, bank-editor,
-│       │                         boards, board, whiteboards, whiteboard, present,
-│       │                         manage, data
-│       ├── app.js                Navigation, Kontext, Schnellsuche, Tastenkürzel
-│       └── main.js               Start
-├── tools/
-│   ├── build.mjs                 erzeugt dist/boite-a-oublis.html
-│   ├── serve.mjs                 kleiner Webserver für die Entwicklung
-│   └── check.mjs                 Selbstprüfung ohne Browser
-├── tests/e2e.mjs                 Durchlauf der Bedienabläufe im echten Browser
-└── docs/datenmodell.md           Referenz des Datenmodells
-```
-
-### Befehle
-
-```bash
-npm run build     # dist/boite-a-oublis.html neu erzeugen
-npm run check     # Dateien, Syntax und Freiheit von externen Verweisen prüfen
-npm test          # Bedienabläufe im Browser durchspielen (Playwright)
-npm start         # lokaler Webserver auf http://localhost:8765/
-```
-
-Es gibt **keine Laufzeit-Abhängigkeiten**. `package.json` enthält keine `dependencies`; Playwright wird nur
-für den Testlauf gebraucht (`npm install -D playwright` oder global installiert).
-
----
-
-## 10. Zentrale Architekturentscheidungen
-
-**Handschrift liegt im selben Bestand wie alles andere.**
-Die Striche eines Whiteboards sind Vektoren (Punkte mit Druck) im gewöhnlichen Zustand – nicht in einer
-zweiten Speicherschicht. So gelten Export, Import, Zusammenführen, Migration und Rückgängig ohne Sonderfall
-auch für Handschrift. Damit das beim Schreiben nicht bremst, wird je Strich genau einmal gespeichert, die
-Punkte liegen kompakt (Zehntelpixel, Druck in Hundertsteln) und ausgedünnt vor, und die Fläche zeichnet sich
-selbst nach, statt die ganze Ansicht neu aufzubauen. Gezeichnet wird in Weltkoordinaten auf zwei
-übereinanderliegende Leinwände: unten die fertige Tinte, oben nur das, was sich gerade bewegt.
-
-**Tinte ist eine Fläche, keine Linie.**
-Eine Linie hat auf der Leinwand genau eine Breite; wer die Breite unterwegs wechselt, muss den Strich in
-Stücke teilen – und sieht die Stufen. Stift und Marker werden deshalb als Fläche gefüllt: je Strich ein
-einziger geschlossener Umriss, dessen Abstand zur geglätteten Mittellinie dem Druck folgt, mit runden Enden.
-Ein einziger Umriss statt vieler überlappender Teilflächen hält auch die Kantenglättung sauber, und weil er
-je Strich nur einmal berechnet und dann aufbewahrt wird, zeichnet sich eine volle Fläche nicht langsamer als
-zuvor. Im Strich steht nicht der gemessene, sondern der *wirksame* Druck: Kennlinie des Stifts, Glättung und
-die Einstellung „Druck“ sind beim Schreiben schon eingerechnet. Derselbe Strich sieht dadurch auf jedem
-Gerät, im Export und nach dem Zusammenführen gleich aus.
-
-**Kein Framework, kein Bundler zur Laufzeit.**
-Die App besteht aus klassischen Skripten unter einem gemeinsamen Namensraum `BAO`, die `index.html` in
-fester Reihenfolge lädt. Das hat einen konkreten Grund: Klassische Skripte funktionieren auch beim Öffnen
-per Doppelklick (`file://`), ES-Module dagegen nicht. Dadurch braucht die App weder Webserver noch
-Build-Schritt – und ist trotzdem in nachvollziehbare Dateien gegliedert.
-
-**Der Build ist optional und trivial.**
-`tools/build.mjs` liest `app/index.html`, bettet alle Stylesheets und Skripte ein und schreibt eine einzige
-HTML-Datei. Kein Transpiler, keine Abhängigkeiten, keine Namensmangelung – der Quelltext in der Einzeldatei
-ist derselbe wie im Ordner `app/`. Das ist keine Selbstverständlichkeit: `String.replace` deutet `$$`,
-`$&` und ``$` `` im Ersatztext als Sonderfolgen. Genau daran wurde aus `util.$$` einmal ein `util.$` –
-die ausgelieferte Datei verhielt sich anders als der Quelltext. Deshalb ersetzt der Build ausschließlich
-über Funktionen und prüft anschließend, dass jede eingebettete Datei Zeichen für Zeichen in der Ausgabe
-steht; `npm run check` prüft dasselbe noch einmal.
-
-**Ein Zustand, eine Schreibstelle.**
-`core/store.js` hält den gesamten Bestand. Änderungen laufen ausschließlich über `commit(label, mutator)`.
-Jeder Commit legt eine Momentaufnahme für „Rückgängig“ an (bis zu 40 Schritte, mit Wiederherstellen) und
-speichert verzögert lokal. Ansichten lesen nur und zeichnen sich nach jeder Änderung neu.
-
-**Speicherung über `localStorage`, nicht IndexedDB.**
-Textdaten in dieser Größenordnung passen bequem hinein, das Format ist portabel, und – entscheidend –
-`localStorage` funktioniert beim Start über `file://` zuverlässig, IndexedDB nicht überall. Fällt die
-Speicherung aus, arbeitet die App weiter und weist sichtbar auf den Nur-Sitzung-Betrieb hin.
-
-**Die Tafel benutzt dieselben Daten wie alles andere.**
-Ein Element der Tafel ist ein Verweis auf einen Eintrag des Bestands, ergänzt um Position und Größe. Ein
-auf der Fläche getipptes Wort legt deshalb einen ganz gewöhnlichen Wortschatzeintrag an – nur eben ohne
-weitere Angaben. Genau das macht die einfache Grundform anschlussfähig: Was in der Stunde entsteht, ist
-später vollständig ausbaubar, ohne dass etwas umgezogen oder abgeglichen werden müsste. Es gibt nur eine
-Leinwand: Startet eine Wortbank-Projektion, gibt die Tafel sie ab, und umgekehrt.
-
-**Wortbanken verweisen, sie kopieren nicht.**
-Eine Wortbank besteht aus Abschnitten mit Verweisen auf Wortschatzeinträge und Satzanfänge. Das ist die
-Voraussetzung dafür, dass ein Bestand über Jahre wachsen kann, ohne unübersichtlich zu werden.
-
-**Die Bühnengestaltung steht als Zeichenkette im Programmcode** (`projection/stage-style.js`).
-Das Beamerfenster wird über `window.open('')` erzeugt und programmatisch aufgebaut; es teilt sich dadurch
-den Ursprung mit der Lehreransicht. Ein dorthin verlinktes Stylesheet wäre beim Start über `file://` nicht
-in allen Browsern ladbar – als eingebettete Zeichenkette ist die Projektion immer korrekt formatiert.
-Aus demselben Grund braucht die Synchronisierung keine Kanäle: Die Steuerung schreibt direkt in das
-Dokument des Beamerfensters.
-
-**Die Seitenaufteilung wird gemessen, nicht geraten.**
-`projection/render.js` füllt eine Seite Eintrag für Eintrag und prüft nach jedem Schritt, ob der Inhalt noch
-vollständig sichtbar ist. Danach werden die Seiten gleichmäßig ausbalanciert und erneut gemessen. Die
-Schriftgröße hängt linear an einer Grundeinheit `--u`, die aus der tatsächlichen Größe der Ausgabefläche
-berechnet wird – deshalb zeigt die kleine Vorschau exakt dasselbe Umbruchverhalten wie der Beamer.
-
-**Kommunikative Funktionen und Unterrichtsszenen sind Daten, kein Code.**
-Beide Listen stehen im Bestand und lassen sich unter *Daten → Einstellungen* erweitern. Ebenso sind
-weitere Fächer und Sprachen ohne Programmänderung anlegbar.
-
-**Alles offline.**
-Keine externen Schriften, keine CDNs, keine Netzwerkzugriffe. Symbole sind Inline-SVG, Schriften sind
-Systemschriften. `npm run check` prüft das automatisch.
-
----
-
-## 11. Prüfen
-
-```bash
-npm run check   # ohne Browser: Dateien, Syntax, keine externen Verweise
-npm test        # mit Browser: 396 Prüfungen entlang der Bedienabläufe
-```
-
-Der Testlauf öffnet die App als Datei (`file://`) – genau so, wie sie im Unterricht gestartet wird – und
-prüft unter anderem: Beispieldaten und getrennte Fächer, Anlegen von Lerngruppen, Reihen, Einträgen und
-Satzanfängen, die IPA-Tastatur, die Tafel (Anlegen per Doppelklick, Verschieben per Ziehen – beides auch
-im Beamerfenster –, die Bindung einer Tafel an ihre Lerngruppe und das spätere Ergänzen eines Elements),
-das Whiteboard (Stift mit Druck, Finger und Pinch-Zoom, Handballen, alle Werkzeuge einschließlich der
-Capy-note-Zeichen, beide Radierer, Auswahl, Rückgängig ohne Neuaufbau der Fläche, Speicherung, Export,
-Migration), Wortbanken samt Ziehen und Ablegen, die drei
-Unterstützungsstufen, Fokus- und
-Abschreibmodus, Automatik, Live-Hilfe, das eigene Beamerfenster, die Projektion bei fünf Auflösungen
-(dabei: nichts wird abgeschnitten, die Schrift bleibt groß), Genuserkennung und Artikelfarben in hell und
-dunkel, Schuljahreswechsel, Rückgängig, Export/Import/Zusammenführen, CSV und die Dauerhaftigkeit nach
-einem Neustart. Der Abschnitt „Lehreralltag“ prüft, was im Unterrichtsalltag trägt: Suchfelder, die beim
-Tippen den Fokus behalten, Enter in Dialogen, keine Dubletten, vollständiges Löschen einer Lerngruppe,
-den Stand der Sicherungsdatei samt `Strg + S` und Erinnerung, Drucken von Wortliste und Vokabeltest,
-die Kopie für die Parallelklasse, das Whiteboard als Bild und die Bedienung auf schmalen Bildschirmen.
-Fünf Abschnitte gelten dem Schutz vor Datenverlust, jeder mit eigenem, frischem Browserspeicher: die
-Tastatur der Tafel (jeder Buchstabe ist Text, `Alt + B` und `Alt + F`), die Dialoge (Kürzel wirken nicht
-dahinter, Rückfrage vor dem Verwerfen), der Start mit unlesbarem, teilweise unlesbarem und neuerem
-Bestand, der volle Speicher und zwei Fenster mit demselben Bestand.
-Ein eigener Abschnitt prüft dieselben Abläufe zusätzlich in der portablen
-Einzeldatei `dist/boite-a-oublis.html` – dort lief einmal ein Einbettungsfehler auf, den der Quelltext
-nicht hatte. Bildschirmfotos landen in `tests/output/`.
-
----
-
-## 12. Bewusst nicht enthalten
+## 9. Bewusst nicht enthalten
 
 Benutzerkonten, Cloud-Synchronisierung, Schülergeräte, künstliche Intelligenz, automatische Übersetzung,
 Lernstandsanalysen einzelner Schülerinnen und Schüler, Gamification.
 
 ---
 
-© Florian Nowak
+## 10. Für die Weiterentwicklung
+
+Zum Benutzen braucht es nichts davon. Wer am Programm arbeitet, findet das Nötige hier:
+
+* [docs/entwicklung.md](docs/entwicklung.md) – Projektstruktur, Befehle, Architekturentscheidungen, Prüfen
+* [docs/datenmodell.md](docs/datenmodell.md) – Referenz des Datenmodells
+* [CHANGELOG.md](CHANGELOG.md) – was sich von Version zu Version geändert hat
+
+---
+
+## 11. Rechte
+
+© Florian Nowak. Alle Rechte vorbehalten.
+
+Das Repository ist öffentlich einsehbar. Eine Lizenz ist damit nicht erteilt: Nutzung, Veränderung und
+Weitergabe brauchen die Erlaubnis des Urhebers.

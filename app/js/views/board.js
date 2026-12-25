@@ -58,7 +58,7 @@
     });
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Element hinzufügen'),
+      h('h2', {}, 'Element hinzufügen'),
       h('div.stack', {},
         input,
         h('button.btn.btn--primary.btn--sm', { type: 'button', onclick: submit },
@@ -117,7 +117,7 @@
     refs.list = list;
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Auf der Tafel',
+      h('h2', {}, 'Auf der Tafel',
         h('span.spacer'),
         h('span.chip', { text: String(entries.length) })
       ),
@@ -182,7 +182,7 @@
     drawResults();
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Aus dem Bestand holen',
+      h('h2', {}, 'Aus dem Bestand holen',
         h('span.spacer'),
         h('span.chip.chip--outline', { text: group ? group.name : '' })
       ),
@@ -210,7 +210,7 @@
     }
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Darstellung'),
+      h('h2', {}, 'Darstellung'),
       h('div.stack', {},
         toggle('Artikel zeigen', board.showArticle,
           'Vorhandene Artikel erscheinen farbig nach Genus.',
@@ -347,8 +347,8 @@
       pickCard(state, board),
       appearanceCard(board, session, app),
       h('div.ctrl-card', {},
-        h('h3', {}, 'Auf der Fläche'),
-        h('div.kv', {},
+        h('h2', {}, 'Auf der Fläche'),
+        h('dl.kv', {},
           h('dt', { text: 'Doppelklick' }), h('dd', { text: 'Element anlegen oder ändern' }),
           h('dt', { text: 'Ziehen' }), h('dd', { text: 'verschieben' }),
           h('dt', { text: 'Lostippen' }), h('dd', { text: 'legt ein Element an – mit jedem Buchstaben' }),

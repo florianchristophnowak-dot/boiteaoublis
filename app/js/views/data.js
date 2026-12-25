@@ -48,16 +48,136 @@
     return h('div.note.note--ok', { dataset: { backup: 'ok' }, text: 'Alles gesichert – Sicherungsdatei vom ' + when + '.' });
   }
 
-  /** Wie voll ist der Speicher des Browsers? Handschrift braucht am meisten Platz. */
+  /* --- Von selbst in einen Ordner --------------------------------------------------- */
+
+  function chooseBackupFolder() {
+    BAO.autoBackup.chooseFolder().then(function (result) {
+      var folder = BAO.autoBackup.info().folder;
+      if (result.ok) {
+        BAO.toast.ok('Ab jetzt schreibt die App die Sicherungsdatei von selbst in den Ordner „' + folder + '“.',
+          { timeout: 7000 });
+      } else if (result.denied) {
+        BAO.toast.show('Ohne Freigabe kann die App nicht in den Ordner „' + folder + '“ schreiben.');
+      } else if (!result.cancelled) {
+        BAO.toast.error('Der Ordner ließ sich nicht einrichten. ' + (result.error || ''));
+      }
+    });
+  }
+
+  /**
+   * Der Abschnitt „Von selbst in einen Ordner“ der Sicherungskarte: Was gilt
+   * gerade, und was lässt sich tun?
+   */
+  function autoBackupBlock(app) {
+    var auto = BAO.autoBackup.info();
+    var heading = h('span.label', { text: 'Von selbst in einen Ordner' });
+    if (!auto.supported) {
+      return h('div.autobackup', { dataset: { auto: 'unsupported' } }, heading,
+        h('p.hint', {
+          text: 'Dieser Browser kann nicht selbst in einen Ordner schreiben – das geht in Chrome und Edge. '
+            + 'Hier bleibt es bei der Datei im Download-Ordner.'
+        }));
+    }
+    if (!auto.folder) {
+      return h('div.autobackup', { dataset: { auto: 'off' } }, heading,
+        h('p.hint', {
+          text: 'Einmal einen Ordner wählen – am besten auf dem Stick oder in der Schul-Cloud. Die App schreibt '
+            + 'die Sicherungsdatei dann selbst hinein, sobald sich etwas geändert hat: je Tag eine Datei, die jüngsten '
+            + BAO.autoBackup.KEEP_FILES + ' bleiben liegen.'
+        }),
+        h('button.btn.btn--wide', { type: 'button', text: 'Ordner wählen …', onclick: chooseBackupFolder }));
+    }
+
+    var name = '„' + auto.folder + '“';
+    var note;
+    var primary = null;
+    if (auto.permission === 'granted' && !auto.error) {
+      note = h('div.note.note--ok', {},
+        h('strong', { text: 'Die App sichert von selbst in den Ordner ' + name + '. ' }),
+        auto.lastFile ? 'Zuletzt geschrieben: ' + auto.lastFile + ', ' + util.relativeDate(auto.lastWriteAt) + '.'
+          : 'Geschrieben wird, sobald sich etwas geändert hat.',
+        auto.remembered ? null : ' Merken konnte sich der Browser den Ordner nicht – nach dem Schließen muss er neu gewählt werden.');
+      primary = h('button.btn', {
+        type: 'button', text: 'Jetzt schreiben', title: 'Sicherungsdatei jetzt in den Ordner schreiben (Strg + S)',
+        onclick: function () { app.backupNow(); }
+      });
+    } else if (auto.permission === 'granted') {
+      note = h('div.note.note--warn', {},
+        h('strong', { text: 'In den Ordner ' + name + ' ließ sich nicht schreiben. ' }), auto.error);
+      primary = h('button.btn.btn--primary', {
+        type: 'button', text: 'Noch einmal versuchen', onclick: function () { app.backupNow(); }
+      });
+    } else {
+      note = h('div.note.note--warn', {},
+        h('strong', { text: 'Der Ordner ' + name + ' braucht wieder die Freigabe. ' }),
+        auto.permission === 'denied'
+          ? 'Sie wurde abgelehnt. Solange sie fehlt, schreibt die App nicht von selbst.'
+          : 'Nach einem Neustart fragt der Browser erneut – es sei denn, du erlaubst es in seiner Rückfrage dauerhaft. '
+            + 'Solange die Freigabe fehlt, schreibt die App nicht von selbst.');
+      primary = h('button.btn.btn--primary', {
+        type: 'button', text: 'Ordner wieder freigeben',
+        onclick: function () {
+          BAO.autoBackup.grant().then(function (result) {
+            if (result.ok) BAO.toast.ok('Freigegeben – die Sicherungsdatei ist geschrieben.');
+            else if (result.denied) BAO.toast.show('Die Freigabe wurde nicht erteilt.');
+            else if (result.error) BAO.toast.error(result.error);
+          });
+        }
+      });
+    }
+    return h('div.autobackup', { dataset: { auto: auto.error && auto.permission === 'granted' ? 'error' : auto.permission } },
+      heading, note,
+      h('div.row', {},
+        primary,
+        h('button.btn', { type: 'button', text: 'Anderen Ordner wählen …', onclick: chooseBackupFolder }),
+        h('button.btn.btn--ghost', {
+          type: 'button', text: 'Nicht mehr von selbst sichern',
+          onclick: function () {
+            BAO.autoBackup.forget().then(function () {
+              BAO.toast.show('Die App schreibt nicht mehr von selbst. Die Dateien im Ordner bleiben liegen.');
+            });
+          }
+        })));
+  }
+
+  /**
+   * Wie voll ist der lokale Speicher des Browsers? Liegt die Handschrift
+   * dort (ein Browser ohne Datenbank), braucht sie am meisten Platz.
+   */
   function usageNote(storage) {
     var usage = storage.usage;
     if (!usage || !storage.available) return null;
     var percent = Math.round(usage.share * 100);
     if (usage.share < 0.6) return null;
+    var inline = !storage.ink || storage.ink.place !== 'idb';
     return h('div.note' + (usage.share >= 0.8 ? '.note--warn' : ''), { dataset: { usage: String(percent) } },
       h('strong', { text: 'Der Speicher des Browsers ist zu etwa ' + percent + ' % gefüllt. ' }),
-      'Am meisten Platz brauchen Whiteboards mit viel Handschrift. Eine Sicherungsdatei erstellen und danach '
-        + 'nicht mehr benötigte Whiteboards löschen schafft Luft.');
+      inline
+        ? 'Am meisten Platz brauchen Whiteboards mit viel Handschrift. Eine Sicherungsdatei erstellen und danach '
+          + 'nicht mehr benötigte Whiteboards löschen schafft Luft.'
+        : 'Die Handschrift zählt hier nicht mit – sie liegt in der Datenbank des Browsers. Eine Sicherungsdatei '
+          + 'erstellen und danach nicht mehr Benötigtes löschen schafft Luft.');
+  }
+
+  /** Wo die Handschrift liegt und wie viel es ist – für die Programminformationen. */
+  function inkPlace(storage) {
+    var ink = storage.ink || { place: 'inline', strokes: 0 };
+    var count = ink.strokes.toLocaleString('de-DE') + ' ' + util.plural(ink.strokes, 'Strich', 'Striche');
+    if (ink.place !== 'idb') {
+      return h('span', { dataset: { ink: 'inline' } },
+        count + ' im lokalen Speicher' + (ink.moving ? ' – zieht gerade in die Datenbank des Browsers um' : ''));
+    }
+    var size = h('span');
+    // Wie viel Platz der Browser dafür hergibt, sagt er nur auf Nachfrage.
+    BAO.inkStore.estimate().then(function (estimate) {
+      if (!estimate || !estimate.quota) return;
+      var megabytes = estimate.usage / (1024 * 1024);
+      var used = megabytes < 10 ? (Math.round(megabytes * 10) / 10).toLocaleString('de-DE') : Math.round(megabytes).toLocaleString('de-DE');
+      var room = estimate.quota / (1024 * 1024 * 1024);
+      size.textContent = ' – belegt sind rund ' + used + ' MB, der Browser gibt bis zu '
+        + (room >= 10 ? Math.round(room) : Math.round(room * 10) / 10).toLocaleString('de-DE') + ' GB';
+    });
+    return h('span', { dataset: { ink: 'idb' } }, count + ' in der Datenbank des Browsers (IndexedDB)', size);
   }
 
   /* --- Beiseitegelegte Stände --------------------------------------------------------- */
@@ -162,11 +282,35 @@
     );
   }
 
+  /** „46 Striche für 2 Whiteboards“ – found: das Ergebnis von backup.inkFrom. */
+  function inkSummary(found) {
+    return found.strokes.toLocaleString('de-DE') + ' ' + util.plural(found.strokes, 'Strich', 'Striche')
+      + ' für ' + (found.boards === 1 ? 'ein Whiteboard' : found.boards + ' Whiteboards');
+  }
+
+  /** Setzt die Striche aus einer Datei in die betroffenen Whiteboards ein – und sonst nichts. */
+  function takeInk(found) {
+    // Erst jetzt endet ein Anhalten: Der unveränderte Stand wandert beiseite, und es wird wieder gespeichert.
+    if (BAO.store.hold()) BAO.store.resolveHold();
+    BAO.store.commit('Handschrift aus Sicherungsdatei übernommen', function (draft) {
+      draft.whiteboards.forEach(function (wb) {
+        if (found.ink[wb.id]) wb.strokes = found.ink[wb.id];
+      });
+    });
+  }
+
   function showImportDialog(result) {
     var state = BAO.store.getState();
     var incoming = result.incoming;
     var before = BAO.backup.counts(state);
     var after = BAO.backup.counts(incoming);
+
+    // Whiteboards, die hier leer sind und in der Datei nicht – etwa, nachdem der Browser seine Datenbank
+    // geleert hat. Zusammenführen brächte ihre Striche nicht zurück, solange der Stand hier nicht älter
+    // ist. Dafür gibt es den dritten Weg: nur die Handschrift.
+    var held = BAO.store.hold();
+    var inkOnly = (!held || held.reason === 'repaired') ? BAO.backup.inkFrom(state, incoming) : null;
+    if (inkOnly && !inkOnly.strokes) inkOnly = null;
 
     var table = h('table.mini', {},
       h('thead', {}, h('tr', {},
@@ -197,6 +341,13 @@
           ? h('div.note.note--warn', {}, h('strong', { text: 'Hinweise beim Prüfen:' }),
             h('ul', {}, result.warnings.slice(0, 6).map(function (w) { return h('li', { text: w }); })))
           : null,
+        inkOnly
+          ? h('div.note', { dataset: { inkOnly: String(inkOnly.strokes) } },
+            h('strong', { text: 'Leere Whiteboards: ' }),
+            'Die Datei enthält ' + inkSummary(inkOnly) + ', '
+              + (inkOnly.boards === 1 ? 'das hier leer ist' : 'die hier leer sind')
+              + '. „Nur die Handschrift übernehmen“ setzt allein diese Striche ein – alles andere bleibt, wie es jetzt ist.')
+          : null,
         h('div.stack.stack--tight', {},
           h('strong', { text: 'Wie sollen die Daten übernommen werden?' }),
           h('div.note', {
@@ -207,7 +358,15 @@
         )
       ),
       actions: [
-        { label: 'Abbrechen', value: null, kind: 'ghost' },
+        { label: 'Abbrechen', value: null, kind: 'ghost' }
+      ].concat(inkOnly ? [{
+        label: 'Nur die Handschrift übernehmen',
+        onSelect: function () {
+          takeInk(inkOnly);
+          BAO.toast.undoable('Handschrift übernommen: ' + inkSummary(inkOnly) + '.', { timeout: 12000 });
+          return true;
+        }
+      }] : [], [
         {
           label: 'Zusammenführen', kind: 'primary',
           onSelect: function () {
@@ -236,7 +395,7 @@
             });
           }
         }
-      ]
+      ])
     });
   }
 
@@ -261,9 +420,22 @@
     BAO.store.replaceState(incoming, 'Sicherung wiederhergestellt');
   }
 
+  /**
+   * Eine „unverändert“ gesicherte Datei kann statt der Striche nur den
+   * Verweis auf die Datenbank dieses Browsers tragen – etwa, wenn eine ältere
+   * Programmdatei sie geschrieben hat. Liegen die Striche hier noch, kommen
+   * sie dazu. Sonst bleibt der Text, wie er ist, und die Prüfung der Datei
+   * sagt, was fehlt.
+   */
+  function withLocalInk(text) {
+    return BAO.store.completeRaw(text).then(function (complete) {
+      return complete.ink === 'ok' ? complete.text : text;
+    }, function () { return text; });
+  }
+
   function handleBackupFile(file) {
     if (!file) return;
-    util.readFileAsText(file).then(function (text) {
+    util.readFileAsText(file).then(withLocalInk).then(function (text) {
       var result = BAO.backup.analyse(text, BAO.store.getState());
       if (!result.ok) { showRejectedFile(result); return; }
       showImportDialog(result);
@@ -280,7 +452,7 @@
    */
   function restoreBackupFile(file) {
     if (!file) return Promise.resolve(false);
-    return util.readFileAsText(file).then(function (text) {
+    return util.readFileAsText(file).then(withLocalInk).then(function (text) {
       var result = BAO.backup.analyse(text, BAO.store.getState());
       if (!result.ok) { showRejectedFile(result); return false; }
       var content = BAO.stock.describeContent(Object.assign({}, result.meta.counts, { units: 0 }));
@@ -288,7 +460,8 @@
         title: 'Diese Sicherungsdatei einlesen?',
         text: (result.meta.exportedAt ? 'Erstellt am ' + util.formatDateTime(result.meta.exportedAt) + '. ' : '')
           + (content ? 'Sie enthält: ' + content + '.' : 'Sie enthält noch keine eigenen Inhalte.'),
-        detail: 'Der Inhalt der Datei wird zum Bestand dieser App.',
+        detail: 'Der Inhalt der Datei wird zum Bestand dieser App.'
+          + (result.warnings.length ? ' Hinweis beim Prüfen: ' + result.warnings[0] : ''),
         confirmLabel: 'Einlesen'
       }).then(function (confirmed) {
         if (!confirmed) return false;
@@ -302,16 +475,87 @@
     });
   }
 
+  /**
+   * Holt nur die Handschrift aus einer Sicherungsdatei – für Whiteboards,
+   * deren Striche in der Datenbank des Browsers nicht mehr zu finden sind.
+   * Alles andere im Bestand bleibt, wie es ist.
+   * @returns {Promise<boolean>} true, wenn Striche übernommen wurden
+   */
+  function restoreInkFromFile(file) {
+    if (!file) return Promise.resolve(false);
+    return util.readFileAsText(file).then(withLocalInk).then(function (text) {
+      var result = BAO.backup.analyse(text, BAO.store.getState());
+      if (!result.ok) { showRejectedFile(result); return false; }
+      var held = BAO.store.hold();
+      var found = BAO.backup.inkFrom(BAO.store.getState(), result.incoming, held ? held.inkLost : null);
+      if (!found.strokes) {
+        return BAO.modal.open({
+          title: 'Diese Datei bringt die Handschrift nicht zurück',
+          width: '520px',
+          body: h('div.stack', {},
+            h('p', { text: 'Sie enthält keine Striche für die betroffenen Whiteboards. Der Bestand wurde nicht verändert.' }),
+            h('p.hint', { text: 'Vielleicht gibt es eine jüngere Sicherungsdatei – etwa im Ordner, in den die App von selbst sichert.' })),
+          actions: [{ label: 'Verstanden', value: null, kind: 'primary' }]
+        }).then(function () { return false; });
+      }
+      var summary = inkSummary(found);
+      return BAO.modal.confirm({
+        title: 'Handschrift aus dieser Datei übernehmen?',
+        text: (result.meta.exportedAt ? 'Erstellt am ' + util.formatDateTime(result.meta.exportedAt) + '. ' : '')
+          + 'Sie enthält ' + summary + '.'
+          + (found.missing ? ' Für ' + (found.missing === 1 ? 'ein Whiteboard' : found.missing + ' Whiteboards')
+            + ' hat sie keine Striche.' : ''),
+        detail: 'Übernommen wird nur die Handschrift. Alles andere bleibt, wie es jetzt ist.',
+        confirmLabel: 'Übernehmen'
+      }).then(function (confirmed) {
+        if (!confirmed) return false;
+        takeInk(found);
+        BAO.toast.ok('Handschrift übernommen: ' + summary + '.', { timeout: 8000 });
+        return true;
+      });
+    }).catch(function (err) {
+      BAO.toast.error('Die Datei konnte nicht gelesen werden: ' + err.message);
+      return false;
+    });
+  }
+
   /* --- CSV-Import ---------------------------------------------------------------- */
 
   function showCsvDialog(text, ctx) {
-    var parsed = BAO.csv.parse(text);
-    if (!parsed.rows.length) { BAO.toast.error('Die CSV-Datei enthält keine Daten.'); return; }
+    if (!BAO.csv.parse(text).rows.length) { BAO.toast.error('Die CSV-Datei enthält keine Daten.'); return; }
 
-    var hasHeader = BAO.csv.looksLikeHeader(parsed.rows[0]);
-    var header = hasHeader ? parsed.rows[0] : parsed.rows[0].map(function (_, i) { return 'Spalte ' + (i + 1); });
-    var dataRows = hasHeader ? parsed.rows.slice(1) : parsed.rows;
-    var mapping = hasHeader ? BAO.csv.guessMapping(parsed.rows[0]) : { term: 0, translation: 1 };
+    // Sprache und Name des Fachs helfen bei Überschriften wie „Französisch;Deutsch“.
+    var context = { lang: BAO.lang.ofSubject(ctx.subject), subjectName: ctx.subject.name };
+    var detected = BAO.csv.detectDelimiter(text);
+    var plan = { delimiter: detected, hasHeader: false, header: [], dataRows: [], mapping: {}, skipDuplicates: true };
+
+    /* Liest die Datei mit diesem Trennzeichen neu. hasHeader: true/false legt
+       fest, ob die erste Zeile Überschrift ist; ohne Angabe entscheidet die App. */
+    function read(delimiter, hasHeader) {
+      var rows = BAO.csv.parse(text, delimiter).rows;
+      var first = rows[0] || [];
+      var width = rows.reduce(function (max, row) { return Math.max(max, row.length); }, 0);
+      plan.delimiter = delimiter;
+      plan.hasHeader = hasHeader === undefined ? BAO.csv.looksLikeHeader(first, context) : hasHeader;
+      plan.header = [];
+      for (var i = 0; i < width; i++) {
+        plan.header.push(plan.hasHeader && first[i] ? first[i] : 'Spalte ' + (i + 1));
+      }
+      plan.dataRows = plan.hasHeader ? rows.slice(1) : rows;
+      if (plan.hasHeader) plan.mapping = BAO.csv.guessMapping(first, context);
+      else plan.mapping = width > 1 ? { term: 0, translation: 1 } : { term: 0 };
+    }
+
+    function outcomeNow() {
+      var state = BAO.store.getState();
+      var unitId = util.$('select', fieldUnit).value;
+      var unit = unitId ? select.unit(state, unitId) : null;
+      return BAO.csv.toLexemes(plan.dataRows, plan.mapping, {
+        subjectId: ctx.subject.id, groupId: ctx.group.id,
+        status: util.$('select', fieldStatus).value,
+        unitId: unitId, schoolYear: unit ? unit.schoolYear : ctx.group.schoolYear
+      }, select.lexemesOfGroup(state, ctx.group.id), { skipDuplicates: plan.skipDuplicates });
+    }
 
     var fieldStatus = ui.selectField({ label: 'Status für alle neuen Einträge', value: 'new', options: ui.statusOptions() });
     var fieldUnit = ui.selectField({
@@ -319,81 +563,144 @@
       options: ui.unitOptions(BAO.store.getState(), ctx.group.id)
     });
 
+    var fieldDelimiter = ui.selectField({
+      label: 'Trennzeichen', value: detected,
+      options: BAO.csv.DELIMITERS.map(function (d) {
+        return { value: d.char, label: d.label + (d.char === detected ? ' (erkannt)' : '') };
+      }),
+      onChange: function (value) { read(value); renderAll(); }
+    });
+
+    function checkRow(label, onChange) {
+      var id = util.uid('chk');
+      var box = h('input', { type: 'checkbox', id: id, onchange: function () { onChange(box.checked); } });
+      var caption = h('label', { for: id, text: label });
+      return { row: h('div.toggle-row', {}, box, caption), box: box, caption: caption };
+    }
+    var headerToggle = checkRow('Erste Zeile ist Überschrift', function (checked) {
+      read(plan.delimiter, checked);
+      renderAll();
+    });
+    var duplicateToggle = checkRow('Dubletten überspringen', function (checked) {
+      plan.skipDuplicates = checked;
+      renderSummary();
+    });
+
     var mappingGrid = h('div.grid3');
     var previewWrap = h('div.table-wrap');
+    var summary = h('div.note', { role: 'status' });
 
-    function refreshPreview() {
-      util.clear(previewWrap);
-      var fields = Object.keys(mapping).filter(function (key) { return mapping[key] !== null && mapping[key] !== undefined; });
-      var table = h('table.mini', {},
-        h('thead', {}, h('tr', {}, fields.map(function (f) { return h('th', { text: BAO.csv.FIELD_LABELS[f] }); }))),
-        h('tbody', {}, dataRows.slice(0, 5).map(function (row) {
-          return h('tr', {}, fields.map(function (f) { return h('td', { text: row[mapping[f]] || '' }); }));
-        }))
-      );
-      previewWrap.appendChild(table);
+    function renderMapping() {
+      util.clear(mappingGrid);
+      Object.keys(BAO.csv.FIELD_LABELS).forEach(function (field) {
+        var options = [{ value: '', label: '– nicht übernehmen –' }].concat(plan.header.map(function (name, index) {
+          return { value: String(index), label: name };
+        }));
+        mappingGrid.appendChild(ui.selectField({
+          label: BAO.csv.FIELD_LABELS[field] + (field === 'term' ? ' *' : ''),
+          value: plan.mapping[field] === undefined ? '' : String(plan.mapping[field]),
+          options: options,
+          onChange: function (value) {
+            if (value === '') delete plan.mapping[field];
+            else plan.mapping[field] = parseInt(value, 10);
+            renderPreview();
+            renderSummary();
+          }
+        }));
+      });
     }
 
-    Object.keys(BAO.csv.FIELD_LABELS).forEach(function (field) {
-      var options = [{ value: '', label: '– nicht übernehmen –' }].concat(header.map(function (name, index) {
-        return { value: String(index), label: name };
-      }));
-      mappingGrid.appendChild(ui.selectField({
-        label: BAO.csv.FIELD_LABELS[field] + (field === 'term' ? ' *' : ''),
-        value: mapping[field] === undefined ? '' : String(mapping[field]),
-        options: options,
-        onChange: function (value) {
-          if (value === '') delete mapping[field];
-          else mapping[field] = parseInt(value, 10);
-          refreshPreview();
+    function renderPreview() {
+      util.clear(previewWrap);
+      var fields = Object.keys(BAO.csv.FIELD_LABELS).filter(function (key) {
+        return plan.mapping[key] !== null && plan.mapping[key] !== undefined;
+      });
+      previewWrap.appendChild(h('table.mini', {},
+        h('thead', {}, h('tr', {}, fields.map(function (f) { return h('th', { text: BAO.csv.FIELD_LABELS[f] }); }))),
+        h('tbody', {}, plan.dataRows.slice(0, 5).map(function (row) {
+          return h('tr', {}, fields.map(function (f) { return h('td', { text: row[plan.mapping[f]] || '' }); }));
+        }))
+      ));
+    }
+
+    function renderSummary() {
+      var parts = [plan.dataRows.length + ' ' + util.plural(plan.dataRows.length, 'Zeile', 'Zeilen')];
+      if (plan.mapping.term === undefined) {
+        parts.push('noch keine Spalte für das Zielwort');
+        duplicateToggle.row.hidden = true;
+      } else {
+        var outcome = outcomeNow();
+        var doubles = outcome.duplicates.length;
+        parts.push(outcome.entries.length + ' ' + util.plural(outcome.entries.length, 'wird', 'werden') + ' importiert');
+        if (doubles) {
+          parts.push(doubles + ' gibt es in der Lerngruppe oder weiter oben in der Datei schon');
         }
-      }));
-    });
-    refreshPreview();
+        if (outcome.skipped) parts.push(outcome.skipped + ' ohne Zielwort');
+        duplicateToggle.row.hidden = !doubles;
+        duplicateToggle.caption.textContent = 'Dubletten überspringen (' + doubles + ')';
+      }
+      summary.textContent = parts.join(' · ');
+    }
+
+    function renderAll() {
+      headerToggle.box.checked = plan.hasHeader;
+      duplicateToggle.box.checked = plan.skipDuplicates;
+      renderMapping();
+      renderPreview();
+      renderSummary();
+    }
+
+    read(detected);
+    renderAll();
+    util.$('select', fieldStatus).addEventListener('change', renderSummary);
 
     return BAO.modal.open({
       title: 'CSV-Datei einlesen',
-      subtitle: dataRows.length + ' Datenzeilen erkannt · Trennzeichen „'
-        + (parsed.delimiter === '\t' ? 'Tabulator' : parsed.delimiter) + '“'
-        + (hasHeader ? ' · mit Kopfzeile' : ' · ohne Kopfzeile'),
+      subtitle: 'Trennzeichen, Überschrift und Spalten lassen sich vor dem Import prüfen.',
       width: '760px',
       body: h('div.stack', {},
         h('div.note', {
           text: 'Die Einträge werden der Lerngruppe ' + ctx.group.name + ' (' + ctx.subject.name + ') hinzugefügt.'
         }),
+        h('div.grid2', {}, fieldDelimiter,
+          h('div.field', { style: { 'justify-content': 'flex-end', 'padding-bottom': '9px' } }, headerToggle.row)),
         h('div.grid2', {}, fieldStatus, fieldUnit),
+        summary,
+        duplicateToggle.row,
+        h('div.field', {}, h('label', { text: 'Vorschau' }), previewWrap),
         h('details.form-more', { open: true },
           h('summary', { text: 'Spaltenzuordnung prüfen' }),
           mappingGrid
-        ),
-        h('div.field', {}, h('label', { text: 'Vorschau' }), previewWrap)
+        )
       ),
       actions: [
         { label: 'Abbrechen', value: null, kind: 'ghost' },
         {
           label: 'Einträge importieren', kind: 'primary',
           onSelect: function () {
-            if (mapping.term === undefined) {
+            if (plan.mapping.term === undefined) {
               BAO.toast.error('Bitte eine Spalte für das Zielwort zuordnen.');
               return false;
             }
-            var state = BAO.store.getState();
-            var unitId = util.$('select', fieldUnit).value;
-            var unit = unitId ? select.unit(state, unitId) : null;
-            var outcome = BAO.csv.toLexemes(dataRows, mapping, {
-              subjectId: ctx.subject.id, groupId: ctx.group.id,
-              status: util.$('select', fieldStatus).value,
-              unitId: unitId, schoolYear: unit ? unit.schoolYear : ctx.group.schoolYear
-            }, select.lexemesOfGroup(state, ctx.group.id));
-
-            if (!outcome.entries.length) { BAO.toast.error('Keine Zeile enthielt ein Zielwort.'); return false; }
+            var outcome = outcomeNow();
+            var doubles = outcome.duplicates.length;
+            if (!outcome.entries.length) {
+              BAO.toast.error(doubles
+                ? 'Alle Zeilen gibt es in dieser Lerngruppe schon. Ohne den Haken bei „Dubletten überspringen“ werden sie trotzdem importiert.'
+                : 'Keine Zeile enthielt ein Zielwort.');
+              return false;
+            }
 
             BAO.store.commit(outcome.entries.length + ' Einträge importiert', function (draft) {
               outcome.entries.forEach(function (entry) { draft.lexemes.push(entry); });
             });
-            var message = outcome.entries.length + ' Einträge importiert.';
-            if (outcome.duplicates.length) message += ' ' + outcome.duplicates.length + ' davon gibt es bereits ähnlich.';
-            if (outcome.skipped) message += ' ' + outcome.skipped + ' Zeilen ohne Zielwort übersprungen.';
+            var message = outcome.entries.length + ' ' + util.plural(outcome.entries.length, 'Eintrag', 'Einträge') + ' importiert.';
+            if (doubles) {
+              message += plan.skipDuplicates
+                ? ' ' + doubles + ' ' + util.plural(doubles, 'Dublette', 'Dubletten') + ' übersprungen.'
+                : ' ' + doubles + ' davon gibt es bereits ähnlich.';
+            }
+            if (outcome.skipped) message += ' ' + outcome.skipped + ' ' + util.plural(outcome.skipped, 'Zeile', 'Zeilen') + ' ohne Zielwort übersprungen.';
             BAO.toast.undoable(message, { timeout: 12000 });
             return true;
           }
@@ -578,6 +885,7 @@
             type: 'button', title: 'Sicherungsdatei erstellen (Strg + S)', onclick: exportAll
           }, ui.icon('download', 16), 'Alle Daten exportieren'),
           h('span.hint', { text: 'Geht von überall mit Strg + S oder einem Klick auf den Sicherungsstand unten in der Fußzeile.' }),
+          autoBackupBlock(app),
           h('button.btn.btn--wide', {
             type: 'button',
             text: ctx.group ? 'Wortschatz von ' + ctx.group.name + ' als CSV' : 'CSV-Export (Lerngruppe wählen)',
@@ -606,10 +914,27 @@
                     text: 'Der jetzige Bestand wird durch den Stand vom ' + util.formatDateTime(safety.savedAt) + ' ersetzt.',
                     confirmLabel: 'Wiederherstellen', danger: true
                   }).then(function (confirmed) {
-                    if (!confirmed) return;
-                    var checked = schema.validateState(safety.state);
+                    if (!confirmed) return null;
+                    // Die Handschrift der Sicherheitskopie liegt in der Datenbank des Browsers.
+                    return BAO.store.safetyCopy();
+                  }).then(function (copy) {
+                    if (!copy || !copy.state) return;
+                    if (copy.ink === 'unavailable') {
+                      // Wiederherstellen würde die Kopie ersetzen – und ihre Striche wären dann für immer verwaist.
+                      BAO.toast.error('Die Handschrift der Sicherheitskopie liegt in der Datenbank des Browsers, und '
+                        + 'die lässt sich gerade nicht lesen. Es wurde nichts geändert. Oft hilft es, alle Fenster der '
+                        + 'App zu schließen und sie neu zu öffnen.', { timeout: 0 });
+                      return;
+                    }
+                    var checked = schema.validateState(copy.state);
                     BAO.store.replaceState(checked.state, 'Sicherheitskopie wiederhergestellt');
-                    BAO.toast.undoable('Sicherheitskopie wiederhergestellt.');
+                    if (copy.ink && copy.ink !== 'ok') {
+                      BAO.toast.error('Sicherheitskopie wiederhergestellt – ihre Handschrift war in der Datenbank des '
+                        + 'Browsers aber nicht mehr ' + (copy.ink === 'behind' ? 'vollständig ' : '') + 'zu finden. '
+                        + '„Rückgängig“ holt den Stand von eben zurück.', { timeout: 0 });
+                    } else {
+                      BAO.toast.undoable('Sicherheitskopie wiederhergestellt.');
+                    }
                   });
                 }
               }))
@@ -622,8 +947,8 @@
         h('div.card__head', {}, h('h2', { text: 'Wortschatzliste als CSV einlesen' })),
         h('div.card__body.stack', {},
           h('p', {
-            text: 'Für vorhandene Listen aus Tabellenprogrammen. Trennzeichen und Spalten werden erkannt '
-              + 'und lassen sich vor dem Import prüfen.'
+            text: 'Für vorhandene Listen aus Tabellenprogrammen. Trennzeichen, Überschrift und Spalten werden '
+              + 'erkannt und lassen sich vor dem Import prüfen. Was es schon gibt, wird übersprungen.'
           }),
           h('button.btn.btn--wide', {
             type: 'button',
@@ -635,7 +960,7 @@
           }),
           h('span.hint', {
             text: 'Erkannte Spaltennamen: Zielwort, Artikel, Deutsch, Wortverbindung, Chunk, Erklärung, '
-              + 'Beispiel, Aussprache, Thema, Tags, Niveau, Status.'
+              + 'Beispiel, Aussprache, Thema, Tags, Niveau, Status – oder die Namen der Sprachen („Französisch“, „Deutsch“).'
           })
         )
       )
@@ -657,6 +982,7 @@
                 + (storage.usage ? ' – rund ' + Math.max(1, Math.round(storage.usage.share * 100)) + ' % des üblichen Platzes' : '')
               : 'nicht verfügbar – bitte regelmäßig exportieren'
           }),
+          h('dt', { text: 'Handschrift' }), h('dd', {}, inkPlace(storage)),
           h('dt', { text: 'Zuletzt gespeichert' }), h('dd', { text: util.formatDateTime(storage.savedAt) || '–' }),
           h('dt', { text: 'Datenschutz' }), h('dd', {
             text: 'Keine Konten, keine Server, keine Übertragung. Alles bleibt auf diesem Rechner.'
@@ -696,7 +1022,7 @@
 
   BAO.views = BAO.views || {};
   BAO.views.data = {
-    render: render, exportAll: exportAll, removeSamples: removeSamples,
+    render: render, exportAll: exportAll, removeSamples: removeSamples, restoreInkFromFile: restoreInkFromFile,
     handleBackupFile: handleBackupFile, restoreBackupFile: restoreBackupFile, handleCsvFile: handleCsvFile
   };
 })(window.BAO = window.BAO || {});

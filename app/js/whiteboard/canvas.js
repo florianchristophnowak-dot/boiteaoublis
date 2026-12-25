@@ -24,6 +24,16 @@
   var MIN_ZOOM = 0.15;
   var MAX_ZOOM = 6;
   var GRID_STEP = 40;                 // Linienabstand in Weltpixeln
+  var MAX_STROKE_POINTS = 6000;       // so viele Stellen fasst ein Strich; danach setzt ein neuer an
+
+  /* Handballen: Wer mit dem Stift schreibt, legt die Hand auf. Diese Berührung
+     ist kein Finger, der verschieben will (siehe „Eingabe: Handballen“). */
+  var PALM = {
+    guard: 600,       // ms – so lange nach dem letzten Lebenszeichen des Stifts gilt eine neue Berührung als Handballen
+    lead: 1200,       // ms – eine so junge Folge von Berührungen nimmt der aufsetzende Stift zurück
+    slop: 6,          // px – so weit darf ein Finger verrutschen, bevor er die Fläche mitnimmt
+    hoverStep: 3      // px – erst ab dieser Bewegung zählt Schweben als Lebenszeichen (ein abgelegter Stift zittert nur)
+  };
 
   /* --- Werkzeuge --------------------------------------------------------------- */
 
@@ -170,11 +180,13 @@
   }
 
   function addStroke(whiteboardId, stroke) {
-    return mutate(whiteboardId, 'Strich gezeichnet', function (board) { board.strokes.push(stroke); });
+    // Eine neue Liste statt push(): Die bisherige gehört auch den Momentaufnahmen (core/store.js).
+    return mutate(whiteboardId, 'Strich gezeichnet', function (board) { board.strokes = board.strokes.concat([stroke]); });
   }
 
   function replaceStrokes(whiteboardId, strokes, label) {
-    return mutate(whiteboardId, label || 'Striche geändert', function (board) { board.strokes = util.clone(strokes); });
+    // Unveränderte Striche bleiben dieselben Objekte – so erkennt der Speicher, was neu ist.
+    return mutate(whiteboardId, label || 'Striche geändert', function (board) { board.strokes = strokes.slice(); });
   }
 
   function setView(whiteboardId, view) {
@@ -549,7 +561,10 @@
   /* Die Fläche eines fertigen Strichs wird einmal berechnet und als Pfad
      aufbewahrt – wie beim Rahmen gilt die Kennung mit einer kleinen Signatur
      als Schlüssel. Neu berechnet wird erst, wenn eine deutlich stärkere
-     Vergrößerung eine feinere Unterteilung verlangt. */
+     Vergrößerung eine feinere Unterteilung verlangt. Ein Pfad, der eine Stufe
+     feiner ist als nötig, bleibt gültig: Laptop und Beamerfenster zeichnen
+     dieselben Striche in leicht verschiedener Größe und nähmen einander den
+     Pfad sonst bei jedem Bild wieder weg. */
   var inkPaths = new Map();
   var inkPathLoad = 0;                // Eckpunkte aller aufbewahrten Pfade
   var INK_PATH_LIMIT = 1500000;
@@ -570,7 +585,7 @@
   function inkPath(stroke, quality) {
     var sig = inkSignature(stroke);
     var entry = inkPaths.get(stroke.id);
-    if (entry && entry.sig === sig && entry.quality === quality) return entry.path;
+    if (entry && entry.sig === sig && (entry.quality === quality || entry.quality === quality * 2)) return entry.path;
     if (entry) inkPathLoad -= entry.load;
     var path = new Path2D();
     var load = traceInk(path, stroke, 0, quality);
@@ -823,6 +838,9 @@
     var selection = { ids: [], set: {}, box: null };
     var gesture = null;                 // laufende Eingabe (siehe start…-Funktionen)
     var touches = new Map();            // aktive Finger: pointerId -> {x, y}
+    var touchSeq = null;                // laufende Folge von Berührungen: { at, view } – ihr Beginn und die Ansicht davor
+    var penSeenAt = -Infinity;          // letztes Lebenszeichen eines Stifts: schreiben, abheben, schweben
+    var penSeenPos = null;
     var hover = null;                   // Stift/Maus über der Fläche (Radierer-Kreis)
     var spaceDown = false;
     var listeners = [];
@@ -833,6 +851,7 @@
     var wheelBurst = false;
     var appending = false;              // der gerade gespeicherte Strich wird auf die Tinte gesetzt
     var destroyed = false;
+    var mirror = null;                  // zweite Ausgabe derselben Fläche: das Beamerfenster (whiteboard/beam.js)
 
     function currentBoard() { return select.whiteboard(BAO.store.getState(), whiteboardId); }
     function strokesNow() {
@@ -879,6 +898,15 @@
 
     /* --- Zeichnen --------------------------------------------------------------- */
 
+    /* Die zweite Ausgabe erfährt, was auf dieser Fläche eben gezeichnet wurde –
+       'ink' (Tinte neu aufgebaut), 'shift' (Tinte nur verschoben), 'append'
+       (ein Strich kam obenauf), 'live' (das Entstehende) – und zeichnet es mit
+       den Daten aus snapshot() nach. */
+    function tellMirror(what, extra) {
+      if (!mirror) return;
+      try { mirror(what, extra); } catch (err) { console.error('Fehler in der zweiten Ausgabe des Whiteboards:', err); }
+    }
+
     function schedule() {
       if (frame || destroyed) return;
       frame = win.requestAnimationFrame(tick);
@@ -903,6 +931,7 @@
         var loy = lv.cy - size.h / 2 / lv.zoom;
         inkCanvas.style.transformOrigin = '0 0';
         inkCanvas.style.transform = 'translate(' + ((lox - ox) * view.zoom) + 'px,' + ((loy - oy) * view.zoom) + 'px) scale(' + (view.zoom / lv.zoom) + ')';
+        tellMirror('shift');
         if (settleTimer) clearTimeout(settleTimer);
         settleTimer = setTimeout(function () {
           settleTimer = null;
@@ -940,6 +969,8 @@
       });
       ictx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
       lastPaint.view = { cx: view.cx, cy: view.cy, zoom: view.zoom };
+      tellMirror('ink');
+      // Die Dauer zählt beide Ausgaben – an ihr hängt, ob eine volle Fläche beim Verschieben nur mitwandert.
       lastPaint.ms = (win.performance ? win.performance.now() : Date.now()) - started;
     }
 
@@ -988,7 +1019,7 @@
       lctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
       lctx.clearRect(0, 0, size.w, size.h);
       var eraserCursor = tools.tool === 'eraser' && hover && (!gesture || gesture.kind === 'erase');
-      if (!gesture && !selection.ids.length && !eraserCursor) return;
+      if (!gesture && !selection.ids.length && !eraserCursor) { tellMirror('live'); return; }
       applyView(lctx, view, size);
       var z = view.zoom;
 
@@ -1031,6 +1062,7 @@
         lctx.restore();
       }
       lctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+      tellMirror('live');
     }
 
     /* --- Größe --------------------------------------------------------------- */
@@ -1129,6 +1161,51 @@
       });
       replaceStrokes(whiteboardId, changed, 'Strichfarbe geändert');
       return true;
+    }
+
+    /* --- Eingabe: Handballen --------------------------------------------------------
+       Drei Regeln halten die Fläche ruhig, während geschrieben wird:
+       1. Solange der Stift schreibt, zählt keine Berührung (siehe onTouchDown).
+       2. Hat der Stift eben geschrieben oder bewegt er sich dicht über der
+          Fläche, gilt eine neue Berührung als Handballen – für ihre ganze
+          Dauer, auch wenn der Stift danach länger ruht.
+       3. Kommt die Hand vor dem Stift an, hat sie die Fläche vielleicht schon
+          verschoben. Setzt der Stift kurz darauf auf, kehrt die Ansicht dorthin
+          zurück, wo sie vor der Berührung stand.
+       Dazu kommt: Ein Finger muss ein Stück wandern, bevor er die Fläche
+       mitnimmt – ein aufliegender Handballen zittert sie nicht weg. */
+
+    function clock() { return win.performance ? win.performance.now() : Date.now(); }
+
+    /** Jedes Ereignis eines Stifts im Dokument – auch über den Leisten. */
+    function notePen(event) {
+      if (event.pointerType !== 'pen') return;
+      var contact = event.type !== 'pointermove' || event.pressure > 0 || (event.buttons & 1) === 1;
+      // Ein auf dem Bildschirm abgelegter Stift meldet sich mit Zittern weiter:
+      // Das ist kein Schreiben und darf die Finger nicht dauerhaft aussperren.
+      if (!contact && penSeenPos
+        && Math.hypot(event.clientX - penSeenPos.x, event.clientY - penSeenPos.y) < PALM.hoverStep) return;
+      penSeenAt = clock();
+      penSeenPos = { x: event.clientX, y: event.clientY };
+    }
+
+    function palmLikely() { return clock() - penSeenAt < PALM.guard; }
+
+    function restoreView(saved) {
+      if (view.cx === saved.cx && view.cy === saved.cy && view.zoom === saved.zoom) return;
+      view.cx = saved.cx;
+      view.cy = saved.cy;
+      view.zoom = saved.zoom;
+      viewChanged();
+    }
+
+    /** Die laufende Folge von Berührungen war der Handballen: nichts davon bleibt. */
+    function dropTouches(restore) {
+      var seq = touchSeq;
+      touches.clear();
+      touchSeq = null;
+      if (gesture && gesture.type === 'touch') endGesture(true);
+      if (restore && seq) restoreView(seq.view);
     }
 
     /* --- Eingabe: Hilfen --------------------------------------------------------- */
@@ -1270,7 +1347,10 @@
           }
           return;
         }
-        if (n >= 3 * 6000) return;        // Schutz vor endlosen Strichen
+        if (n >= 3 * MAX_STROKE_POINTS) {
+          continueStroke(g);
+          pts = g.stroke.points;
+        }
         pts.push(ink.round1(wp.x), ink.round1(wp.y), round2(g.p));
         g.pending = null;
         g.resting = false;
@@ -1290,6 +1370,31 @@
       return stroke.tool !== 'highlighter' && !dirty.ink && !settleTimer && !inkCanvas.style.transform
         && !!seen && seen.cx === view.cx && seen.cy === view.cy && seen.zoom === view.zoom
         && strokesNow().length > 0;
+    }
+
+    /* Ein Strich fasst höchstens MAX_STROKE_POINTS Stellen. Wer ohne abzusetzen
+       weiterschreibt, bekommt an dieser Stelle unbemerkt einen zweiten: Der
+       volle Strich wird gespeichert, der nächste setzt genau dort an – mit
+       demselben Druck, damit keine Naht zu sehen ist. */
+    function continueStroke(g) {
+      var full = g.stroke;
+      var pts = full.points;
+      var n = pts.length;
+      var data = { tool: full.tool, color: full.color, width: full.width, points: [pts[n - 3], pts[n - 2], pts[n - 1]] };
+      if (full.nib) data.nib = full.nib;
+      var quick = canAppend(full);
+      appending = quick;
+      var saved = addStroke(whiteboardId, full);
+      appending = false;
+      if (quick && saved) {
+        applyView(ictx, view, size);
+        drawStroke(ictx, full, colors, 0, size.dpr * view.zoom, true);
+        ictx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+        tellMirror('append', full);
+      } else {
+        dirty.ink = true;
+      }
+      g.stroke = schema.makeStroke(data);
     }
 
     /** Speichert den Strich. Steht er danach schon auf der Tinte, merkt sich die Geste das (appended). */
@@ -1334,6 +1439,7 @@
       applyView(ictx, view, size);
       drawStroke(ictx, stroke, colors, 0, size.dpr * view.zoom, true);
       ictx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+      tellMirror('append', stroke);
       g.appended = !dirty.ink;          // nichts sonst verlangt einen Neuaufbau (siehe endGesture)
     }
 
@@ -1461,12 +1567,21 @@
       selection.box = selectionBox(selection.ids);
     }
 
-    function startPan(event, sp) {
-      gesture = { kind: 'pan', pointerId: event.pointerId, type: event.pointerType, last: sp };
+    function startPan(event, sp, moving) {
+      gesture = {
+        kind: 'pan', pointerId: event.pointerId, type: event.pointerType, last: sp,
+        held: event.pointerType === 'touch' && !moving       // der Finger liegt erst einmal nur auf
+      };
       container.dataset.panning = 'true';
     }
 
     function updatePan(sp) {
+      if (gesture.held) {
+        // Erst eine deutliche Bewegung nimmt die Fläche mit – dann aber ganz:
+        // Der Punkt unter dem Finger bleibt unter dem Finger.
+        if (Math.hypot(sp.x - gesture.last.x, sp.y - gesture.last.y) < PALM.slop) return;
+        gesture.held = false;
+      }
       view.cx -= (sp.x - gesture.last.x) / view.zoom;
       view.cy -= (sp.y - gesture.last.y) / view.zoom;
       gesture.last = sp;
@@ -1525,8 +1640,15 @@
 
       // Stift oder Maus hat Vorrang vor Fingern, die gerade verschieben.
       if (touches.size) {
-        touches.clear();
-        if (gesture && (gesture.kind === 'pan' || gesture.kind === 'pinch')) endGesture(false);
+        if (event.pointerType === 'pen' && touchSeq && clock() - touchSeq.at < PALM.lead) {
+          // Die Hand kam kurz vor dem Stift: Das war der Handballen. Was er
+          // verschoben, gezoomt oder – mit „Finger zeichnet“ – gemalt hat, gilt nicht.
+          dropTouches(true);
+        } else {
+          touches.clear();
+          touchSeq = null;
+          if (gesture && (gesture.kind === 'pan' || gesture.kind === 'pinch')) endGesture(false);
+        }
       }
       if (gesture) return;
 
@@ -1554,8 +1676,10 @@
     }
 
     function onTouchDown(event) {
-      if (gesture && gesture.type !== 'touch') return;          // Handballen neben dem Stift
+      if (gesture && gesture.type !== 'touch') return;          // Handballen neben dem schreibenden Stift
+      if (palmLikely()) return;                                   // der Stift war eben noch da: Handballen
       var sp = screenPoint(event);
+      if (!touches.size) touchSeq = { at: clock(), view: { cx: view.cx, cy: view.cy, zoom: view.zoom } };
       touches.set(event.pointerId, sp);
       capture(event);
       event.preventDefault();
@@ -1629,19 +1753,26 @@
       if (destroyed) return;
       if (event.pointerType === 'touch') {
         if (!touches.has(event.pointerId)) return;
+        if (event.type === 'pointercancel') {
+          // Das System nimmt die Berührung zurück – etwa weil es sie nachträglich
+          // als Handballen erkennt. Dann gilt auch nicht, was sie verschoben hat.
+          dropTouches(true);
+          return;
+        }
         touches.delete(event.pointerId);
+        if (!touches.size) touchSeq = null;
         if (gesture && gesture.kind === 'pinch') {
           if (touches.size < 2) {
             endGesture(false);
             // Ein Finger bleibt liegen: einfach weiter verschieben.
             if (touches.size === 1) {
               var rest = Array.from(touches.entries())[0];
-              startPan({ pointerId: rest[0], pointerType: 'touch' }, rest[1]);
+              startPan({ pointerId: rest[0], pointerType: 'touch' }, rest[1], true);
             }
           }
           return;
         }
-        if (gesture && gesture.pointerId === event.pointerId) endGesture(event.type === 'pointercancel');
+        if (gesture && gesture.pointerId === event.pointerId) endGesture(false);
         return;
       }
       if (gesture && gesture.pointerId === event.pointerId) {
@@ -1800,6 +1931,11 @@
     listen(inkCanvas, 'lostpointercapture', function (event) {
       if (gesture && gesture.pointerId === event.pointerId) endGesture(false);
       touches.delete(event.pointerId);
+      if (!touches.size) touchSeq = null;
+    });
+    // Der Handballen fragt nicht, wo der Stift gerade ist: Auch über den Leisten zählt er als „da“.
+    ['pointerdown', 'pointermove', 'pointerup'].forEach(function (type) {
+      listen(doc, type, notePen, { capture: true, passive: true });
     });
     listen(inkCanvas, 'pointerleave', onPointerLeave);
     listen(inkCanvas, 'wheel', onWheel, { passive: false });
@@ -1852,8 +1988,31 @@
       toggleFullscreen: toggleFullscreen,
       repaint: function () { colors = resolveColors(doc); dirty.ink = true; dirty.live = true; schedule(); },
       flushView: function () { persistView.cancel(); rememberView(); setView(whiteboardId, view); },
+      /**
+       * Was eine zweite Ausgabe braucht, um dasselbe zu zeigen: Ausschnitt, Tinte
+       * und das, was gerade entsteht. Werkzeuge, Auswahl, Lasso und Radierkreis
+       * gehören nicht dazu.
+       */
+      snapshot: function () {
+        var b = currentBoard();
+        var moving = gesture && gesture.kind === 'move' ? gesture : null;
+        return {
+          view: { cx: view.cx, cy: view.cy, zoom: view.zoom },
+          size: { w: size.w, h: size.h },
+          colors: colors,
+          background: b ? b.background : 'plain',
+          strokes: strokesNow(),
+          hidden: gesture && gesture.hideSelected ? selection.set : null,
+          drawing: gesture && (gesture.kind === 'draw' || gesture.kind === 'mark') && gesture.stroke ? gesture.stroke : null,
+          moving: moving ? { strokes: moving.selected, dx: moving.dx, dy: moving.dy } : null
+        };
+      },
+      /** fn(what, extra) – siehe tellMirror. Ohne Argument endet die zweite Ausgabe. */
+      setMirror: function (fn) { mirror = typeof fn === 'function' ? fn : null; },
       destroy: function () {
         if (destroyed) return;
+        tellMirror('gone');
+        mirror = null;
         destroyed = true;
         persistView.cancel();
         rememberView();
@@ -1885,6 +2044,7 @@
     UNDERLINE_STYLES: UNDERLINE_STYLES,
     MIN_ZOOM: MIN_ZOOM,
     MAX_ZOOM: MAX_ZOOM,
+    palm: PALM,
     toolDef: toolDef,
     stampDef: stampDef,
     isDrawingTool: isDrawingTool,
@@ -1892,6 +2052,9 @@
     saveTools: saveTools,
     resolveColors: resolveColors,
     colorOf: colorOf,
+    applyView: applyView,
+    visibleBox: visibleBox,
+    drawBackground: drawBackground,
     drawStrokes: drawStrokes,
     drawStroke: drawStroke,
     thumbnail: thumbnail,

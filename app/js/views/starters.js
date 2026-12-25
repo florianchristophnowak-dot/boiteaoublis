@@ -27,7 +27,7 @@
     });
 
     var fieldText = ui.textField({
-      label: 'Satzanfang', value: data.text, full: true,
+      label: 'Satzanfang', value: data.text, full: true, lang: ui.langAttr(data),
       placeholder: 'À mon avis, ___.',
       hint: 'Die Leerstelle erscheint in der Projektion als ruhige Linie. '
         + 'Auch „…“ oder „...“ werden als Leerstelle erkannt.',
@@ -37,7 +37,7 @@
         onClick: function (input) { util.insertAtCursor(input, '___'); }
       }
     });
-    var fieldTranslation = ui.textField({ label: 'Deutsche Entsprechung (optional)', value: data.translation, full: true });
+    var fieldTranslation = ui.textField({ label: 'Deutsche Entsprechung (optional)', value: data.translation, full: true, lang: 'de' });
     var fieldFunction = ui.functionField({
       state: state, value: data.functionId,
       label: 'Verwendung (kommunikative Funktion)',
@@ -291,7 +291,7 @@
 
         var group = h('section.func-group', {},
           h('div.func-group__head', {},
-            h('h3', { text: fn.label }),
+            h('h2', { text: fn.label }),
             h('span.chip', { text: list.length + ' ' + util.plural(list.length, 'Formulierung', 'Formulierungen') }),
             h('span.spacer'),
             BAO.app.isSimple() ? null : h('button.btn.btn--sm', {

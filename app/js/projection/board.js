@@ -87,14 +87,20 @@
     node.dataset.itemId = entry.item.id;
     node.dataset.selected = entry.item.id === state.selectedId ? 'true' : 'false';
     node.tabIndex = 0;
+    // Der Name eines Elements ist, was darauf steht – mit Artikel und
+    // Übersetzung, so wie es die Klasse sieht. Wie man es bewegt, steht in
+    // der Beschreibung und nicht im Namen.
     node.setAttribute('role', 'button');
-    node.setAttribute('aria-label', entry.text + ' – ziehen zum Verschieben');
+    node.setAttribute('aria-description',
+      'Verschieben mit den Pfeiltasten oder durch Ziehen, ändern mit der Eingabetaste');
     node.style.left = (entry.item.x * 100) + '%';
     node.style.top = (entry.item.y * 100) + '%';
     node.style.setProperty('--card-scale', entry.item.scale || 1);
 
     var text = doc.createElement('div');
     text.className = 'bcard__text';
+    var lang = ui.langAttr(entry.ref);
+    if (lang) text.lang = lang;
     // Ein vorhandener Artikel wird farbig nach Genus mitgezeigt – aber nur,
     // wenn einer gepflegt ist. Elemente ohne weitere Angaben bleiben schlicht.
     if (board.showArticle && entry.kind === 'lex') {
@@ -111,6 +117,7 @@
     if (board.showTranslation && entry.ref.translation) {
       var translation = doc.createElement('div');
       translation.className = 'bcard__de';
+      translation.lang = 'de';
       translation.textContent = entry.ref.translation;
       node.appendChild(translation);
     }
@@ -346,6 +353,8 @@
     input.className = 'bcomposer__input';
     input.value = value;
     input.setAttribute('aria-label', options.itemId ? 'Element ändern' : 'Neues Element');
+    var composerLang = ui.langAttr(board);          // Sprache des Fachs, dem die Tafel gehört
+    if (composerLang) input.lang = composerLang;
     input.placeholder = options.itemId ? '' : 'Wort oder Satz …';
 
     var node = doc.createElement('div');
@@ -807,6 +816,7 @@
     if (!board) return null;
 
     if (BAO.session && BAO.session.getState().active) BAO.session.stop();
+    if (BAO.whiteboardBeam && BAO.whiteboardBeam.isActive()) BAO.whiteboardBeam.stop();
     output.setHint(BOARD_HINT);
 
     state.active = true;

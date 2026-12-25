@@ -40,6 +40,152 @@
     };
   }
 
+  /**
+   * Der Umschlag einer Sicherungsdatei, ohne den Bestand zu kopieren: data
+   * teilt sich alles mit dem Zustand – nur zum Schreiben, nie zum Ändern.
+   * Die Datei trägt ihren Zeitpunkt in sich: Wer sie später wiederherstellt,
+   * sieht einen Bestand, der genau so gesichert ist.
+   */
+  function exportFrame(state) {
+    var at = util.nowISO();
+    return {
+      kind: schema.EXPORT_KIND,
+      appVersion: schema.APP_VERSION,
+      schemaVersion: state.schemaVersion,
+      exportedAt: at,
+      counts: counts(state),
+      data: Object.assign({}, state, {
+        meta: Object.assign({}, state.meta, { lastBackupAt: at, unsavedSince: '' })
+      })
+    };
+  }
+
+  function numbersOnly(list) {
+    for (var i = 0; i < list.length; i++) if (typeof list[i] !== 'number') return false;
+    return true;
+  }
+
+  /** Ein Wert als Text, eingerückt ab indent – siehe serialize(). */
+  function writeValue(node, indent) {
+    if (node === null || typeof node !== 'object') return JSON.stringify(node);
+    var inner = indent + '  ';
+    if (Array.isArray(node)) {
+      if (!node.length) return '[]';
+      if (numbersOnly(node)) return JSON.stringify(node);
+      return '[\n' + node.map(function (item) {
+        var text = writeValue(item, inner);
+        return inner + (text === undefined ? 'null' : text);
+      }).join(',\n') + '\n' + indent + ']';
+    }
+    var parts = [];
+    Object.keys(node).forEach(function (key) {
+      var text = writeValue(node[key], inner);
+      if (text !== undefined) parts.push(inner + JSON.stringify(key) + ': ' + text);
+    });
+    return parts.length ? '{\n' + parts.join(',\n') + '\n' + indent + '}' : '{}';
+  }
+
+  /**
+   * Schreibt eine Sicherung als Text: gegliedert und lesbar wie
+   * JSON.stringify(wert, null, 2), nur stehen reine Zahlenreihen in einer
+   * Zeile. Die Punkte der Handschrift sind solche Reihen – jede Zahl in
+   * eigener, eingerückter Zeile machte die Datei dreieinhalbmal so groß.
+   */
+  function serialize(value) { return writeValue(value, ''); }
+
+  /**
+   * Derselbe Text wie serialize(payload), aber in Stücken und mit Pausen:
+   * Bei viel Handschrift dauert das Schreiben am Stück so lange, dass ein
+   * Strich ins Stocken käme. Hier entsteht erst alles außer den Strichen
+   * (das ist wenig), dann folgen die Striche Whiteboard für Whiteboard –
+   * je Durchgang nur so viele, wie in wenige Millisekunden passen.
+   *
+   * Der Bestand darf sich währenddessen ändern: Strichlisten und Striche
+   * sind unveränderlich (siehe core/store.js), und alles andere ist beim
+   * ersten Schritt schon geschrieben.
+   *
+   * @param {object} payload – wie von exportFrame() oder buildExport()
+   * @param {function(string): (Promise|undefined)} sink – bekommt die Stücke der Reihe nach
+   * @param {{budget?: number, chunk?: number}} [options] – budget: Millisekunden Arbeit je
+   *   Durchgang; chunk: Zeichen, ab denen ein Stück weitergereicht wird
+   * @returns {Promise<number>} Zahl der geschriebenen Zeichen
+   */
+  function serializeInto(payload, sink, options) {
+    options = options || {};
+    var chunkSize = options.chunk || 262144;
+    var now = (window.performance && window.performance.now) ? function () { return window.performance.now(); } : Date.now;
+    function budget() {
+      if (options.budget) return options.budget;
+      // Ein verdecktes Fenster stört niemanden – und seine Zeitgeber laufen ohnehin langsam.
+      return (window.document && window.document.visibilityState === 'hidden') ? 250 : 6;
+    }
+
+    var data = payload.data || {};
+    var boards = Array.isArray(data.whiteboards) ? data.whiteboards : [];
+    var token = '@@' + util.uid('ink') + ':';
+    var frame = serialize(Object.assign({}, payload, {
+      data: Object.assign({}, data, {
+        whiteboards: boards.map(function (wb, i) {
+          return wb && Array.isArray(wb.strokes) && wb.strokes.length ? Object.assign({}, wb, { strokes: token + i + '@@' }) : wb;
+        })
+      })
+    }));
+    var pieces = frame.split(new RegExp('"' + token + '(\\d+)@@"'));   // Text, Nummer, Text, Nummer, … Text
+
+    var pending = '';
+    var written = 0;
+    function emit(text) {
+      pending += text;
+      if (pending.length < chunkSize) return null;
+      return flushPending();
+    }
+    function flushPending() {
+      if (!pending) return null;
+      var out = pending;
+      pending = '';
+      written += out.length;
+      return sink(out);
+    }
+    function pause() { return new Promise(function (resolve) { window.setTimeout(resolve, 0); }); }
+
+    /** Die Striche eines Whiteboards – derselbe Text, den writeValue(strokes, indent) ergäbe. */
+    function strokesOf(strokes, indent) {
+      var inner = indent + '  ';
+      var i = 0;
+      function slice() {
+        var started = now();
+        var limit = budget();
+        var text = i ? '' : '[\n';
+        while (i < strokes.length) {
+          var one = writeValue(strokes[i], inner);
+          text += (i ? ',\n' : '') + inner + (one === undefined ? 'null' : one);
+          i += 1;
+          if (now() - started >= limit) break;
+        }
+        if (i >= strokes.length) text += '\n' + indent + ']';
+        return Promise.resolve(emit(text)).then(function () {
+          if (i >= strokes.length) return null;
+          return pause().then(slice);
+        });
+      }
+      return slice();
+    }
+
+    var step = 0;
+    function next() {
+      if (step >= pieces.length) return Promise.resolve(flushPending()).then(function () { return written; });
+      var piece = pieces[step];
+      var index = step;
+      step += 1;
+      if (index % 2 === 0) return Promise.resolve(emit(piece)).then(next);
+      // Einrückung der Zeile, in der die Striche beginnen
+      var before = pieces[index - 1];
+      var indent = /^ */.exec(before.slice(before.lastIndexOf('\n') + 1))[0];
+      return strokesOf(boards[Number(piece)].strokes, indent).then(pause).then(next);
+    }
+    return next();
+  }
+
   function suggestFilename(state) {
     var d = new Date();
     var stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -48,13 +194,8 @@
   }
 
   function exportToFile(state) {
-    var payload = buildExport(state);
-    // Die Datei trägt ihren Zeitpunkt in sich: Wer sie später
-    // wiederherstellt, sieht einen Bestand, der genau so gesichert ist.
-    payload.data.meta = Object.assign({}, payload.data.meta, {
-      lastBackupAt: payload.exportedAt, unsavedSince: ''
-    });
-    util.downloadText(suggestFilename(state), JSON.stringify(payload, null, 2), 'application/json');
+    var payload = exportFrame(state);
+    util.downloadText(suggestFilename(state), serialize(payload), 'application/json');
     if (BAO.store && BAO.store.getState() === state) markBackedUp(payload.exportedAt);
     return payload;
   }
@@ -68,10 +209,15 @@
   var DAY = 24 * 60 * 60 * 1000;
   var REMIND_AFTER_DAYS = 7;
 
-  function markBackedUp(at) {
+  /**
+   * Vermerkt im Bestand, dass es eine Sicherungsdatei von diesem Zeitpunkt gibt.
+   * options.stillOpen: Seit dem Schreiben der Datei wurde weitergearbeitet –
+   * der Zeitpunkt gilt, „ungesichert“ bleibt stehen.
+   */
+  function markBackedUp(at, options) {
     BAO.store.commit('Sicherung erstellt', function (draft) {
       draft.meta.lastBackupAt = at || util.nowISO();
-      draft.meta.unsavedSince = '';
+      if (!(options && options.stillOpen)) draft.meta.unsavedSince = '';
     }, { undoable: false });
   }
 
@@ -139,9 +285,19 @@
       };
     }
 
+    // Ein „unverändert“ gesicherter Stand kann statt der Striche nur den
+    // Verweis auf die Datenbank eines Browsers tragen (die Datenbank war
+    // nicht lesbar, oder eine ältere Programmdatei hat die Datei geschrieben).
+    // Der Verweis gilt in einer Datei nichts – und darf nicht in den Bestand geraten.
+    var inkLeftBehind = false;
     var migrated;
     try {
-      migrated = BAO.migrations.migrate(util.clone(payload));
+      var incomingData = util.clone(payload);
+      if (incomingData && typeof incomingData === 'object' && 'inkStore' in incomingData) {
+        inkLeftBehind = true;
+        delete incomingData.inkStore;
+      }
+      migrated = BAO.migrations.migrate(incomingData);
     } catch (err) {
       return { ok: false, errors: [err.message], warnings: [], incoming: null, meta: meta };
     }
@@ -157,7 +313,46 @@
     meta.migrations = migrated.applied;
     meta.counts = counts(checked.state);
     meta.currentCounts = counts(currentState);
-    return { ok: true, errors: [], warnings: checked.warnings, incoming: checked.state, meta: meta };
+    var warnings = checked.warnings;
+    if (inkLeftBehind) {
+      warnings = ['Die Datei enthält keine Handschrift: Die Striche lagen in der Datenbank des Browsers und '
+        + 'sind nicht mit in die Datei gelangt.'].concat(warnings);
+    }
+    return { ok: true, errors: [], warnings: warnings, incoming: checked.state, meta: meta };
+  }
+
+  /* --- Handschrift zurückholen ------------------------------------------------
+     Die Striche liegen in der Datenbank des Browsers. Geht sie verloren (der
+     Browser räumt bei knappem Platz auf, Browserdaten werden geleert), steht
+     der Bestand noch da – nur die Whiteboards sind leer. Eine Sicherungsdatei
+     enthält die Striche. Hier wird nur die Handschrift übernommen: Alles
+     andere im Bestand ist mindestens so aktuell wie die Datei. */
+
+  /**
+   * Welche Striche bringt die Datei für Whiteboards, denen sie fehlen?
+   * @param {object} current – der Bestand
+   * @param {object} incoming – der geprüfte Inhalt der Datei (analyse().incoming)
+   * @param {Object<string, number>} [lost] – fehlende Striche je Whiteboard; ohne Angabe
+   *   gelten alle Whiteboards ohne Striche als betroffen
+   * @returns {{boards: number, strokes: number, missing: number, ink: Object<string, object[]>}}
+   *   boards/strokes: was die Datei beisteuert; missing: betroffene Whiteboards, für die sie nichts hat
+   */
+  function inkFrom(current, incoming, lost) {
+    var known = lost && Object.keys(lost).length ? lost : null;
+    var source = Object.create(null);
+    ((incoming && incoming.whiteboards) || []).forEach(function (wb) { source[wb.id] = wb; });
+    var out = { boards: 0, strokes: 0, missing: 0, ink: Object.create(null) };
+    ((current && current.whiteboards) || []).forEach(function (wb) {
+      var affected = known ? known[wb.id] > 0 : !(wb.strokes && wb.strokes.length);
+      if (!affected) return;
+      var from = source[wb.id];
+      // Mehr Striche, als hier noch stehen – sonst brächte die Datei nichts zurück.
+      if (!from || !from.strokes || from.strokes.length <= (wb.strokes ? wb.strokes.length : 0)) { out.missing += 1; return; }
+      out.ink[wb.id] = from.strokes;
+      out.boards += 1;
+      out.strokes += from.strokes.length;
+    });
+    return out;
   }
 
   /* --- Zusammenführen ------------------------------------------------------ */
@@ -226,6 +421,10 @@
 
   BAO.backup = {
     buildExport: buildExport,
+    exportFrame: exportFrame,
+    inkFrom: inkFrom,
+    serializeInto: serializeInto,
+    serialize: serialize,
     exportToFile: exportToFile,
     markBackedUp: markBackedUp,
     status: status,

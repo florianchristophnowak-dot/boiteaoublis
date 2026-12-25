@@ -43,6 +43,10 @@
   };
 
   function isQuiet(meta) {
+    // Der Vermerk „gesichert“ ändert nur Fußzeile und Datenansicht. Er fällt
+    // auch von selbst an, während jemand schreibt oder tippt – die Ansicht
+    // darunter darf er nicht neu aufbauen.
+    if (meta.label === 'Sicherung erstellt' && meta.reason === 'commit') return current.path !== 'daten';
     var quiet = QUIET_LABELS[meta.label];
     if (!quiet) return false;
     if (meta.reason === 'commit') return true;
@@ -69,9 +73,16 @@
     return (isSimple() && route.simpleLabel) ? route.simpleLabel : route.label;
   }
 
+  /* Eine verstümmelte Adresse („#/wortbank/100%“) darf den Start nicht
+     aufhalten: Was sich nicht entschlüsseln lässt, bleibt stehen, wie es ist –
+     und führt, weil es zu nichts passt, zur Startseite. */
+  function decodePart(part) {
+    try { return decodeURIComponent(part); } catch (err) { return part; }
+  }
+
   function parseHash() {
     var hash = String(window.location.hash || '').replace(/^#\/?/, '');
-    var parts = hash.split('/').filter(Boolean).map(decodeURIComponent);
+    var parts = hash.split('/').filter(Boolean).map(decodePart);
     var path = parts[0] || homePath();
     var route = ROUTES.filter(function (r) { return r.path === path; })[0];
     if (!route) route = ROUTES.filter(function (r) { return r.path === homePath(); })[0] || ROUTES[0];
@@ -321,6 +332,9 @@
     }
     mountedView = view || null;
 
+    // Liegen Meldungen und Dialoge gerade im Vollbild einer Fläche, die jetzt
+    // abgebaut wird, kommen sie vorher heraus (siehe ui/layers.js).
+    BAO.layers.release(host);
     util.clear(host);
     if (!view) {
       host.appendChild(h('div.view', {}, ui.emptyState({
@@ -350,6 +364,8 @@
     renderBackupState();
     current.lastPath = current.path;
     if (main) main.scrollTop = viewScrollTop[current.path] || 0;
+    ui.linkLabels(host);
+    BAO.layers.sync();
     restoreFocus(host, focusMemo);
   }
 
@@ -380,7 +396,7 @@
     });
     var list = h('div.palette__list');
     var backdrop = h('div.palette-backdrop', {},
-      h('div.palette', {}, input, list,
+      h('div.palette', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Schnellsuche' }, input, list,
         h('div.palette__hint', {},
           h('span', {}, h('kbd', { text: '↑ ↓' }), ' Auswahl'),
           h('span', {}, h('kbd', { text: 'Enter' }), ' Öffnen'),
@@ -461,7 +477,7 @@
     backdrop.addEventListener('mousedown', function (event) { if (event.target === backdrop) closeSearch(); });
 
     paletteNode = backdrop;
-    document.getElementById('overlay-root').appendChild(backdrop);
+    BAO.layers.root('palette-root').appendChild(backdrop);
     refresh();
     input.focus();
   }
@@ -674,7 +690,11 @@
       }
       if (mod && key === 'b') {
         event.preventDefault();
-        if (BAO.output.isWindowOpen()) BAO.output.closeWindow(); else ensureOutput();
+        // Das Whiteboard hat sein eigenes Vollbild: Lässt der Browser kein zweites
+        // Fenster zu, meldet es das, statt die leere Bühne über die Fläche zu legen.
+        if (current.path === 'whiteboard') BAO.views.whiteboard.toggleBeamer();
+        else if (BAO.output.isWindowOpen()) BAO.output.closeWindow();
+        else ensureOutput();
         return;
       }
       if (wantsView) {
@@ -707,8 +727,35 @@
 
   /* --- Sicherungsdatei ---------------------------------------------------------- */
 
-  function backupNow() {
-    return BAO.views.data.exportAll();
+  /**
+   * Strg + S, der Klick in der Fußzeile, „Jetzt sichern“ in der Erinnerung:
+   * Ist ein Ordner für die Sicherung gewählt, wird dorthin geschrieben – und
+   * eine fehlende Freigabe gleich mit zurückgeholt, denn Klick und Tastendruck
+   * sind der Anlass, den der Browser dafür verlangt. Sonst entsteht wie
+   * bisher eine Datei im Download-Ordner.
+   *
+   * options.download: immer als Datei herunterladen. Das gilt auch von selbst,
+   * solange der Bestand angehalten ist – dann zählt die Datei in der Hand,
+   * und in den Ordner wird nichts geschrieben, was dort Gutes ersetzen könnte.
+   */
+  function backupNow(options) {
+    var auto = BAO.autoBackup.info();
+    if ((options && options.download) || !auto.folder || auto.permission === 'denied' || BAO.store.hold()) {
+      return BAO.views.data.exportAll();
+    }
+    var writing = auto.permission === 'granted' ? BAO.autoBackup.writeNow() : BAO.autoBackup.grant();
+    return writing.then(function (result) {
+      if (result.ok) {
+        BAO.toast.ok('Sicherungsdatei im Ordner „' + auto.folder + '“ geschrieben.');
+      } else if (result.denied) {
+        BAO.toast.show('Ohne Freigabe des Ordners „' + auto.folder + '“ wird nicht von selbst gesichert.',
+          { actionLabel: 'Als Datei herunterladen', onAction: BAO.views.data.exportAll, timeout: 12000 });
+      } else {
+        BAO.toast.error('Die Sicherungsdatei ließ sich nicht in den Ordner „' + auto.folder + '“ schreiben. '
+          + (result.error || ''), { actionLabel: 'Als Datei herunterladen', onAction: BAO.views.data.exportAll });
+      }
+      return result;
+    });
   }
 
   /** Zeigt in der Fußzeile, wie es um die Sicherungsdatei steht. */
@@ -716,13 +763,27 @@
     var node = document.querySelector('[data-bind="backup-state"]');
     if (!node) return;
     var info = BAO.backup.status(BAO.store.getState());
-    var label = BAO.backup.statusLabel(info);
+    var auto = BAO.autoBackup.info();
+    var waiting = !!auto.folder && auto.permission === 'prompt';
+    var failed = !!auto.folder && !!auto.error && !waiting;
+    var label = waiting ? 'Ordner für die Sicherung freigeben'
+      : (failed ? 'Sicherung in den Ordner gescheitert' : BAO.backup.statusLabel(info));
     if (node.textContent !== label) node.textContent = label;
-    node.dataset.backup = info.due ? 'due' : (info.dirty ? 'open' : 'ok');
-    node.title = (info.due
-      ? 'Seit ' + info.unsavedDays + ' Tagen gibt es Änderungen ohne Sicherungsdatei. '
-      : (info.dirty ? 'Es gibt Änderungen, die noch in keiner Sicherungsdatei stehen. ' : ''))
-      + 'Klick: Sicherungsdatei jetzt erstellen (Strg + S)';
+    node.dataset.backup = (info.due || waiting || failed) ? 'due' : (info.dirty ? 'open' : 'ok');
+    node.dataset.auto = auto.folder ? auto.permission : '';
+    if (waiting) {
+      node.title = 'Nach dem Neustart des Browsers braucht der Ordner „' + auto.folder
+        + '“ wieder die Freigabe. Klick: freigeben und sichern (Strg + S)';
+    } else if (failed) {
+      node.title = auto.error + ' Klick: noch einmal versuchen (Strg + S)';
+    } else {
+      node.title = (info.due
+        ? 'Seit ' + info.unsavedDays + ' Tagen gibt es Änderungen ohne Sicherungsdatei. '
+        : (info.dirty ? 'Es gibt Änderungen, die noch in keiner Sicherungsdatei stehen. ' : ''))
+        + (auto.folder && auto.permission === 'granted'
+          ? 'Die App schreibt von selbst in den Ordner „' + auto.folder + '“. Klick: jetzt schreiben (Strg + S)'
+          : 'Klick: Sicherungsdatei jetzt erstellen (Strg + S)');
+    }
   }
 
   /**
@@ -738,7 +799,7 @@
     BAO.toast.show(info.never
       ? 'Es gibt noch keine Sicherungsdatei. Alle Daten liegen nur in diesem Browser.'
       : 'Seit ' + info.unsavedDays + ' Tagen gibt es Änderungen ohne Sicherungsdatei.',
-      { actionLabel: 'Jetzt sichern', onAction: backupNow, timeout: 14000 });
+      { actionLabel: 'Jetzt sichern', onAction: function () { backupNow(); }, timeout: 14000 });
   }
 
   /* --- Dateien ins Fenster ziehen ------------------------------------------------ */
@@ -822,7 +883,8 @@
       } else {
         label.textContent = trouble[detail.kind] || detail.message || 'Speicherung nicht möglich';
       }
-      label.title = detail.message || '';
+      // Auf schmalen Bildschirmen endet der Text mit „…“ – der Tooltip nennt ihn ganz.
+      label.title = detail.message || label.textContent;
     });
   }
 
@@ -830,6 +892,32 @@
 
   function start() {
     BAO.store.init();
+    if (BAO.store.getState()) { boot(); return; }
+
+    // Die Handschrift liegt in der Datenbank des Browsers: Der Bestand ist erst
+    // einen Augenblick später vollständig (siehe core/store.js). Was sofort zu
+    // sehen ist, steht schon im Dokument – sonst blitzte bei jedem Start die
+    // andere Helligkeit auf.
+    var early = BAO.store.loadingSettings();
+    if (early) {
+      if (early.theme === 'light' || early.theme === 'dark' || early.theme === 'auto') applyTheme(early.theme);
+      document.getElementById('shell').dataset.rail = early.railCollapsed === true ? 'collapsed' : '';
+    }
+    // Meist geht es schneller, als sich ein Hinweis lesen ließe. Dauert es, steht da, warum.
+    var view = document.getElementById('view');
+    var note = null;
+    var waiting = window.setTimeout(function () {
+      note = util.h('p.hint', { role: 'status', style: { padding: 'var(--sp-5)' }, text: 'Der Bestand wird geladen …' });
+      view.appendChild(note);
+    }, 400);
+    BAO.store.whenReady(function () {
+      window.clearTimeout(waiting);
+      if (note && note.parentNode) note.parentNode.removeChild(note);
+      boot();
+    });
+  }
+
+  function boot() {
     var state = BAO.store.getState();
 
     applyTheme(state.settings.theme);
@@ -854,6 +942,11 @@
           : 'Wortschatz für den Unterricht';
       }
       renderBackupState();
+      // Die Helligkeit gehört zum Bestand: Nach Rückgängig, einem Import oder
+      // einer Änderung im zweiten Fenster gilt sie sofort, nicht erst beim Neustart.
+      if (document.documentElement.dataset.theme !== (nextState.settings.theme || 'auto')) {
+        applyTheme(nextState.settings.theme);
+      }
       if (isQuiet(meta)) return;
       scheduleRender();
     });
@@ -872,6 +965,20 @@
     // Solange darüber noch nicht entschieden ist, wäre die Erinnerung an
     // die Sicherungsdatei nur Lärm.
     if (!BAO.store.hold()) remindBackup();
+    // Die Sicherung in den gewählten Ordner: Der Verweis darauf liegt in der
+    // Datenbank des Browsers und ist erst einen Augenblick später gelesen.
+    var closeWaiting = null;
+    BAO.autoBackup.subscribe(function (auto) {
+      renderBackupState();
+      if (current.path === 'daten') scheduleRender();
+      if (closeWaiting && auto.permission !== 'prompt') { closeWaiting(); closeWaiting = null; }
+    });
+    BAO.autoBackup.init().then(function (auto) {
+      if (!auto.folder || auto.permission !== 'prompt' || BAO.store.hold()) return;
+      closeWaiting = BAO.toast.show('Die Sicherung in den Ordner „' + auto.folder + '“ wartet: '
+        + 'Nach dem Neustart des Browsers braucht der Ordner wieder die Freigabe.',
+        { actionLabel: 'Freigeben', onAction: function () { backupNow(); }, timeout: 20000 });
+    });
     if (!storage.available) {
       BAO.toast.error('Der Browser erlaubt keine dauerhafte lokale Speicherung. '
         + 'Bitte exportiere deine Daten vor dem Schließen im Bereich „Daten“.', { timeout: 0 });

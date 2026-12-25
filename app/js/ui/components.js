@@ -136,48 +136,40 @@
      grün – die aus dem Unterricht vertraute Konvention der/die/das. Die Farbe
      ist die einzige Bedeutung, die sie trägt.
 
-     Erkannt wird das Genus zuerst am Artikel selbst, sonst am Formhinweis
-     ("m.", "f.", "n."). Steht dort nichts, bleibt der Artikel neutral grau –
-     lieber keine Farbe als eine falsche. */
+     Welcher Artikel welches Genus zeigt, hängt von der Sprache des Fachs ab
+     (core/lang.js): „le“ ist französisch maskulin, italienisch feminin. Der
+     Formhinweis ("m.", "f.", "n.") hat das letzte Wort – so wird „el agua“
+     mit „f.“ rot. Gibt es keinen Anhaltspunkt, bleibt der Artikel neutral
+     grau – lieber keine Farbe als eine falsche. */
 
-  var ARTICLE_GENDER = {
-    // romanische Sprachen
-    le: 'm', la: 'f', un: 'm', une: 'f',
-    el: 'm', lo: 'm', il: 'm', uno: 'm', una: 'f',
-    // Deutsch
-    der: 'm', die: 'f', das: 'n', eine: 'f'
-    // Bewusst nicht aufgeführt: les, des, los, las, l', the, ein …
-    // Sie sind mehrdeutig und richten sich nach dem Formhinweis.
-  };
-
-  /** Genus aus einem Formhinweis wie "m.", "f. pl." oder "neutrum". */
-  function genderFromGram(gram) {
-    if (!gram) return '';
-    var text = ' ' + util.fold(gram).replace(/[.,;:()\[\]/]/g, ' ') + ' ';
-    if (/ (f|fem|feminin|feminine|weiblich) /.test(text)) return 'f';
-    if (/ (n|neutr|neutrum|neutral|sachlich) /.test(text)) return 'n';
-    if (/ (m|masc|mask|maskulin|masculine|mannlich) /.test(text)) return 'm';
-    return '';
+  /**
+   * Sprache eines Eintrags: die seines Fachs. Ein Eintrag ohne Fach (etwa in
+   * einer Vorschau) darf sie auch selbst mitbringen.
+   */
+  function langOf(item) {
+    if (!item) return '';
+    if (typeof item.lang === 'string') return item.lang;
+    if (!item.subjectId || !BAO.store || !BAO.store.getState) return '';
+    var state = BAO.store.getState();
+    var subject = state ? BAO.select.subject(state, item.subjectId) : null;
+    return BAO.lang.ofSubject(subject);
   }
 
-  function genderOfToken(token) {
-    var key = util.fold(token).replace(/[\u2019']/g, '').replace(/[^a-z]/g, '');
-    return ARTICLE_GENDER[key] || '';
+  function articleTokens(article) {
+    return String(article).split(/[\s/]+/).filter(Boolean);
   }
 
-  /** Genus eines Eintrags, soweit eindeutig bestimmbar. */
+  /* Der Hinweis auf das Genus steht im Feld „Formhinweis“ – oder, wie es das
+     Feld „Artikel / Genus“ anbietet, gleich hinter dem Artikel: „l’ (m.)“. */
+  function genderHint(lex, article) {
+    return [lex.gram, article].filter(Boolean).join(' ');
+  }
+
+  /** Genus eines Eintrags, soweit eindeutig bestimmbar ('mf' bei „le / la“). */
   function genderOf(lex) {
     if (!lex) return '';
     var article = displayArticle(lex);
-    var found = {};
-    String(article).split(/[\s/]+/).forEach(function (token) {
-      var gender = genderOfToken(token);
-      if (gender) found[gender] = true;
-    });
-    var list = Object.keys(found);
-    if (list.length === 1) return list[0];
-    if (list.length > 1) return 'mf';
-    return genderFromGram(lex.gram);
+    return BAO.lang.genderOf(articleTokens(article), genderHint(lex, article), langOf(lex), lex.term);
   }
 
   /**
@@ -188,7 +180,8 @@
     doc = doc || document;
     var article = displayArticle(lex);
     if (!article) return null;
-    var fallback = genderFromGram(lex.gram);
+    var genders = BAO.lang.articleGenders(articleTokens(article), genderHint(lex, article), langOf(lex), lex.term);
+    var index = 0;
 
     var wrap = doc.createElement('span');
     wrap.className = 'art';
@@ -198,7 +191,7 @@
         wrap.appendChild(doc.createTextNode(token));
         return;
       }
-      var gender = genderOfToken(token) || fallback;
+      var gender = genders[index++] || '';
       var part = doc.createElement('span');
       part.className = 'art__part';
       if (gender) part.dataset.gender = gender;
@@ -255,6 +248,8 @@
       if (GAP_MATCH.test(part)) {
         var span = doc.createElement('span');
         span.className = 'gap';
+        // Eine Linie ohne Text: Erst als „Bild“ wird ihre Beschriftung vorgelesen.
+        span.setAttribute('role', 'img');
         span.setAttribute('aria-label', 'Leerstelle');
         span.textContent = ' ';
         fragment.appendChild(span);
@@ -291,8 +286,44 @@
     return node;
   }
 
+  /* --- Beschriftungen ----------------------------------------------------------
+     Jede Beschriftung gehört zu ihrem Feld: Vorleseprogramme nennen dann den
+     Namen des Feldes statt seines Platzhalters, und ein Klick auf die
+     Beschriftung setzt den Cursor hinein. */
+
+  function linkLabel(label, control) {
+    if (!label || !control) return;
+    if (!control.id) control.id = util.uid('fld');
+    label.setAttribute('for', control.id);
+  }
+
+  /**
+   * Verknüpft in einem Teil der Seite die Beschriftungen, die noch frei
+   * stehen: mit dem einzigen Feld daneben – oder, wo mehrere Bedienelemente
+   * unter einer Beschriftung stehen (Farbauswahl, Tabelle), als Name der Gruppe.
+   */
+  function linkLabels(root) {
+    if (!root) return;
+    util.$$('.field', root).forEach(function (field) {
+      var label = util.$$('label', field).filter(function (node) {
+        return node.parentNode === field || (node.parentNode.parentNode === field && node.parentNode.className === 'field__head');
+      })[0];
+      if (!label || label.getAttribute('for') || label.id) return;
+      if (label.querySelector('input, select, textarea')) return;      // umschließt sein Feld selbst
+      var controls = util.$$('input, select, textarea', field).filter(function (control) {
+        return control.type !== 'hidden' && control.closest('.field') === field;
+      });
+      if (controls.length === 1) { linkLabel(label, controls[0]); return; }
+      var group = label.parentNode === field ? label.nextElementSibling : label.parentNode.nextElementSibling;
+      if (!group) return;
+      label.id = util.uid('lbl');
+      if (!group.getAttribute('role')) group.setAttribute('role', 'group');
+      group.setAttribute('aria-labelledby', label.id);
+    });
+  }
+
   function selectField(config) {
-    var select = h('select', { 'aria-label': config.ariaLabel || config.label || '' });
+    var select = h('select', config.label ? {} : { 'aria-label': config.ariaLabel || '' });
     (config.options || []).forEach(function (option) {
       select.appendChild(h('option', {
         value: option.value,
@@ -302,7 +333,9 @@
     });
     if (config.onChange) select.addEventListener('change', function () { config.onChange(select.value, select); });
     if (!config.label) return select;
-    return h('div.field', {}, h('label', { text: config.label }), select);
+    var label = h('label', { text: config.label });
+    linkLabel(label, select);
+    return h('div.field', {}, label, select);
   }
 
   function textField(config) {
@@ -317,11 +350,14 @@
     if (config.name) input.name = config.name;
 
     // Optionaler Knopf in der Beschriftungszeile, z. B. „Leerstelle einfügen“.
-    var labelNode = null;
+    // Er steht neben der Beschriftung, nicht in ihr – sonst gehörte sein Text
+    // zum Namen des Feldes.
+    var head = null;
     if (config.label) {
-      labelNode = h('label', {}, h('span', { text: config.label }));
+      head = h('label', { text: config.label });
+      linkLabel(head, input);
       if (config.action) {
-        labelNode.appendChild(h('button.btn.btn--sm', {
+        head = h('div.field__head', {}, head, h('button.btn.btn--sm', {
           type: 'button',
           text: config.action.label,
           title: config.action.title || config.action.label,
@@ -332,10 +368,16 @@
       }
     }
 
+    var hint = config.hint ? h('span.hint', { text: config.hint }) : null;
+    if (hint) {
+      hint.id = util.uid('hint');
+      input.setAttribute('aria-describedby', hint.id);
+    }
+    if (config.lang) input.lang = config.lang;
     var field = h('div.field' + (config.full ? '.full' : '') + (config.action ? '.field--action' : ''), {},
-      labelNode,
+      head,
       input,
-      config.hint ? h('span.hint', { text: config.hint }) : null
+      hint
     );
     field.input = input;
     return field;
@@ -381,8 +423,11 @@
     wrap.addEventListener('click', function (event) { if (event.target === wrap) input.focus(); });
 
     draw();
-    var field = config.label
-      ? h('div.field' + (config.full ? '.full' : ''), {}, h('label', { text: config.label }), wrap)
+    var label = config.label ? h('label', { text: config.label }) : null;
+    if (label) linkLabel(label, input);
+    else if (config.ariaLabel) input.setAttribute('aria-label', config.ariaLabel);
+    var field = label
+      ? h('div.field' + (config.full ? '.full' : ''), {}, label, wrap)
       : wrap;
     field.getValue = function () { return current.slice(); };
     return field;
@@ -424,8 +469,10 @@
     var datalist = h('datalist', { id: listId });
     functions.forEach(function (fn) { datalist.appendChild(h('option', { value: fn.label })); });
 
+    var functionLabel = h('label', { text: config.label || 'Verwendung' });
+    linkLabel(functionLabel, input);
     var field = h('div.field' + (config.full ? '.full' : ''), {},
-      h('label', { text: config.label || 'Verwendung' }),
+      functionLabel,
       input,
       datalist,
       h('span.hint', {
@@ -472,7 +519,11 @@
     displayArticle: displayArticle,
     articleNode: articleNode,
     genderOf: genderOf,
-    genderFromGram: genderFromGram,
+    genderFromGram: BAO.lang.genderFromGram,
+    langOf: langOf,
+    langAttr: function (item) { return BAO.lang.attr(langOf(item)); },
+    linkLabel: linkLabel,
+    linkLabels: linkLabels,
     gapText: gapText,
     plainStarterText: plainStarterText,
     GAP_MATCH: GAP_MATCH,

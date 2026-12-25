@@ -314,7 +314,7 @@
 
     return h('div.card.picker', {},
       h('div.card__head', {},
-        h('h3', { text: 'Aus dem Bestand hinzufügen' })
+        h('h2', { text: 'Aus dem Bestand hinzufügen' })
       ),
       h('div.card__body', { style: { padding: 'var(--sp-3)', display: 'grid', gap: 'var(--sp-2)' } },
         h('div.row', {},
@@ -394,6 +394,9 @@
             updateBank(bank.id, 'Favorit geändert', function (b) { b.favorite = !b.favorite; });
           })
         ),
+        // Der Titel ist ein Feld zum Umbenennen. Für Vorleseprogramme steht er
+        // zusätzlich als Überschrift da – sonst begänne die Seite ohne eine.
+        h('h1.visually-hidden', { text: bank.title }),
         h('input', {
           type: 'text', value: bank.title, 'aria-label': 'Titel der Wortbank',
           style: {

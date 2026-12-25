@@ -36,14 +36,17 @@
       introducedSchoolYear: defaults.schoolYear || ''
     });
 
-    var fieldTerm = ui.textField({ label: 'Zielwort oder Ausdruck', value: data.term, placeholder: 'le stage' });
-    var fieldArticle = ui.textField({ label: 'Artikel / Genus', value: data.article, placeholder: 'le, la, l’ (m.)' });
-    var fieldTranslation = ui.textField({ label: 'Deutsch (optional)', value: data.translation, placeholder: 'das Praktikum' });
-    var fieldGram = ui.textField({ label: 'Form- oder Pluralhinweis', value: data.gram, placeholder: 'pl. les stages' });
-    var fieldCollocation = ui.textField({ label: 'Typische Wortverbindung', value: data.collocation, placeholder: 'faire un stage en entreprise' });
-    var fieldChunk = ui.textField({ label: 'Chunk', value: data.chunk, placeholder: 'J’ai fait un stage chez …' });
-    var fieldExplanation = ui.textField({ label: 'Erklärung in der Zielsprache', value: data.explanation, full: true, placeholder: 'une période de travail pour découvrir un métier' });
-    var fieldExample = ui.textField({ label: 'Beispielsatz', value: data.example, full: true, placeholder: 'J’ai fait un stage dans une boulangerie.' });
+    // Die Sprache des Fachs gilt für die Felder in der Zielsprache: So liest ein
+    // Vorleseprogramm sie richtig, und die Rechtschreibprüfung passt.
+    var lang = ui.langAttr(data);
+    var fieldTerm = ui.textField({ label: 'Zielwort oder Ausdruck', value: data.term, placeholder: 'le stage', lang: lang });
+    var fieldArticle = ui.textField({ label: 'Artikel / Genus', value: data.article, placeholder: 'le, la, l’ (m.)', lang: lang });
+    var fieldTranslation = ui.textField({ label: 'Deutsch (optional)', value: data.translation, placeholder: 'das Praktikum', lang: 'de' });
+    var fieldGram = ui.textField({ label: 'Form- oder Pluralhinweis', value: data.gram, placeholder: 'pl. les stages', lang: lang });
+    var fieldCollocation = ui.textField({ label: 'Typische Wortverbindung', value: data.collocation, placeholder: 'faire un stage en entreprise', lang: lang });
+    var fieldChunk = ui.textField({ label: 'Chunk', value: data.chunk, placeholder: 'J’ai fait un stage chez …', lang: lang });
+    var fieldExplanation = ui.textField({ label: 'Erklärung in der Zielsprache', value: data.explanation, full: true, placeholder: 'une période de travail pour découvrir un métier', lang: lang });
+    var fieldExample = ui.textField({ label: 'Beispielsatz', value: data.example, full: true, placeholder: 'J’ai fait un stage dans une boulangerie.', lang: lang });
     var fieldPronunciation = BAO.ipa.field({
       label: 'Aussprache / Betonung',
       value: data.pronunciation,
@@ -554,9 +557,9 @@
         }
       }),
       h('div.lex__mid', {},
-        h('div.lex__term', {}, ui.termNode(lex, { gram: !!lex.gram })),
-        lex.collocation ? h('div.lex__chunk', { text: lex.collocation }) : null,
-        lex.chunk && !lex.collocation ? h('div.lex__chunk', { text: lex.chunk }) : null
+        h('div.lex__term', { lang: ui.langAttr(lex) || null }, ui.termNode(lex, { gram: !!lex.gram })),
+        lex.collocation ? h('div.lex__chunk', { lang: ui.langAttr(lex) || null, text: lex.collocation }) : null,
+        lex.chunk && !lex.collocation ? h('div.lex__chunk', { lang: ui.langAttr(lex) || null, text: lex.chunk }) : null
       ),
       h('div.lex__mid.lex__col-hide', {},
         lex.translation ? h('div.lex__de', { text: lex.translation }) : null,

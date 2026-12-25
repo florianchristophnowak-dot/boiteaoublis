@@ -42,12 +42,29 @@
    * eine gewöhnliche .json-Datei und lässt sich unter „Daten“ wieder
    * einlesen; ein unlesbarer bekommt die Endung .txt, damit ihn niemand für
    * eine Sicherungsdatei hält.
+   *
+   * Liegt die Handschrift dieses Stands in der Datenbank des Browsers, kommt
+   * sie mit in die Datei (BAO.store.completeRaw) – die Datei entsteht dann
+   * einen Augenblick später, ihr Name steht sofort fest.
    */
   function saveRawAsFile(raw, word) {
     var readable = isReadable(raw);
     var name = 'boite-a-oublis_' + (word || (readable ? 'unveraendert' : 'beschaedigt')) + '_' + fileStamp()
       + (readable ? '.json' : '.txt');
-    util.downloadText(name, raw, readable ? 'application/json' : 'text/plain');
+    var type = readable ? 'application/json' : 'text/plain';
+    BAO.store.completeRaw(raw).then(function (complete) {
+      util.downloadText(name, complete.text, type);
+      if (complete.ink === 'behind') {
+        BAO.toast.error('In der Datei ' + name + ' fehlen die zuletzt gezeichneten Striche: Sie waren in der '
+          + 'Datenbank des Browsers nicht angekommen.', { timeout: 0 });
+      } else if (complete.ink && complete.ink !== 'ok') {
+        BAO.toast.error('Die Datei ' + name + ' enthält keine Handschrift: Sie ließ sich nicht aus der Datenbank '
+          + 'des Browsers lesen.', { timeout: 0 });
+      }
+    }, function (err) {
+      console.error('Der Stand ließ sich nicht vervollständigen:', err);
+      util.downloadText(name, raw, type);
+    });
     return name;
   }
 
@@ -86,7 +103,8 @@
   }
 
   function backupFromAlarm() {
-    BAO.app.backupNow();
+    // Hier zählt die Datei in der Hand – auch wenn sonst ein Ordner bedient wird.
+    BAO.app.backupNow({ download: true });
     alarm.note = 'Sicherungsdatei erstellt um ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr.';
     renderAlarm(BAO.store.storageInfo());
   }
@@ -108,9 +126,11 @@
     if (info.state === 'hold') {
       // Solange die Rückfrage offen vor einem steht, sagt sie alles selbst.
       if (holdDialog) return null;
+      var trouble = inkTrouble(BAO.store.hold());
       var reasons = {
         corrupt: 'Der gespeicherte Bestand lässt sich nicht lesen.',
-        repaired: 'Der gespeicherte Bestand war teilweise beschädigt.',
+        repaired: trouble === 'unavailable' ? 'Die Handschrift lässt sich gerade nicht lesen.'
+          : (trouble === 'missing' ? 'Die Handschrift ist nicht mehr zu finden.' : 'Der gespeicherte Bestand war teilweise beschädigt.'),
         newer: 'Der Bestand stammt aus einer neueren Programmversion.',
         conflict: 'Ein anderes Fenster hat den Bestand geändert.',
         foreign: 'Der Bestand wurde in einem anderen Fenster geändert.'
@@ -270,8 +290,109 @@
     });
   }
 
+  /* --- Nur die Handschrift fehlt -------------------------------------------------------------
+     Die Striche liegen in der Datenbank des Browsers, alles andere im lokalen
+     Speicher. Antwortet die Datenbank nicht oder ist sie geleert, ist der
+     Bestand nicht „beschädigt“ – und die Rückfrage sagt, was wirklich los ist
+     und was am ehesten hilft. */
+
+  /** 'unavailable' | 'missing', wenn beim Start nur die Handschrift fehlt – sonst ''. */
+  function inkTrouble(info) {
+    if (!info || info.reason !== 'repaired' || !info.inkOnly) return '';
+    return info.ink === 'unavailable' || info.ink === 'missing' ? info.ink : '';
+  }
+
+  function warningList(info) {
+    return h('div.note.note--warn', {},
+      h('ul', {}, info.warnings.slice(0, 4).map(function (warning) { return h('li', { text: warning }); })));
+  }
+
+  function continueWithoutInk() {
+    var result = BAO.store.resolveHold();
+    afterResolve();
+    if (result && result.kept) {
+      BAO.toast.ok('Der Bestand ist ohne die Handschrift gespeichert. Der unveränderte Stand liegt unter „Daten“ '
+        + 'bei den beiseitegelegten Ständen. Aus einer Sicherungsdatei lässt sich die Handschrift auch später '
+        + 'holen: unter „Daten“ beim Einlesen der Datei.', { timeout: 12000 });
+    }
+    return true;
+  }
+
+  /* Die Datenbank antwortet nicht. Meist ist nach dem Neuladen alles wieder da. */
+  function inkUnavailableDialog(info) {
+    openHoldDialog('repaired', {
+      title: 'Die Handschrift lässt sich gerade nicht lesen',
+      subtitle: 'Noch ist nichts überschrieben.',
+      width: '620px',
+      initialFocus: '.modal__foot .btn--primary',
+      body: h('div.stack', {},
+        h('p', {
+          text: 'Wörter, Tafeln und Einstellungen sind vollständig da. Die Striche der Whiteboards liegen in der '
+            + 'Datenbank des Browsers – und die antwortet im Augenblick nicht:'
+        }),
+        warningList(info),
+        h('p', {
+          text: 'Wer trotzdem weiterarbeitet, hat leere Whiteboards vor sich. Der unveränderte Stand wird dabei unter '
+            + '„Daten“ beiseitegelegt; über ihn bleiben die Striche erreichbar, sobald die Datenbank wieder antwortet.'
+        })
+      ),
+      actions: [
+        { label: 'Erst ansehen', value: 'later' },
+        { label: 'Ohne die Handschrift weiterarbeiten', kind: 'ghost', onSelect: continueWithoutInk },
+        { label: 'Neu laden', kind: 'primary', onSelect: function () { window.location.reload(); return false; } }
+      ]
+    });
+  }
+
+  /* Die Datenbank ist da, die Striche sind es nicht mehr. Zurück bringt sie eine Sicherungsdatei. */
+  function inkMissingDialog(info) {
+    openHoldDialog('repaired', {
+      title: 'Die Handschrift ist nicht mehr zu finden',
+      subtitle: 'Noch ist nichts überschrieben.',
+      width: '620px',
+      initialFocus: '.modal__foot .btn--primary',
+      body: h('div.stack', {},
+        h('p', {
+          text: 'Wörter, Tafeln und Einstellungen sind vollständig da. Die Striche der Whiteboards lagen in der '
+            + 'Datenbank des Browsers – dort sind sie nicht mehr:'
+        }),
+        warningList(info),
+        h('p', {
+          text: 'Das geschieht, wenn Browserdaten gelöscht wurden oder der Browser bei knappem Speicherplatz '
+            + 'aufgeräumt hat.'
+        }),
+        h('div.note', {},
+          h('strong', { text: 'So kommt sie zurück: ' }),
+          'mit einer Sicherungsdatei. Übernommen wird daraus nur die Handschrift der betroffenen Whiteboards – '
+            + 'alles andere bleibt, wie es jetzt ist.')
+      ),
+      actions: [
+        { label: 'Erst ansehen', value: 'later' },
+        { label: 'Ohne die Handschrift weiterarbeiten', kind: 'ghost', onSelect: continueWithoutInk },
+        {
+          label: 'Handschrift aus einer Sicherungsdatei holen', kind: 'primary',
+          onSelect: function (api) {
+            // Der Dialog bleibt stehen, bis wirklich etwas übernommen ist.
+            util.pickFile('application/json,.json').then(function (file) {
+              if (!file) return false;
+              return BAO.views.data.restoreInkFromFile(file);
+            }).then(function (restored) {
+              if (!restored) return;
+              api.close('restored');
+              afterResolve();
+            });
+            return false;
+          }
+        }
+      ]
+    });
+  }
+
   /* Der abgelegte Bestand war lesbar, aber nur nach Reparaturen. */
   function repairedDialog(info) {
+    var trouble = inkTrouble(info);
+    if (trouble === 'unavailable') { inkUnavailableDialog(info); return; }
+    if (trouble === 'missing') { inkMissingDialog(info); return; }
     var shown = info.warnings.slice(0, 8);
     var more = info.warnings.length - shown.length;
     openHoldDialog('repaired', {
@@ -411,7 +532,7 @@
       actions: [
         info.unsaved ? {
           label: 'Stand dieses Fensters als Datei sichern', kind: 'ghost',
-          onSelect: function () { BAO.app.backupNow(); return false; }
+          onSelect: function () { BAO.app.backupNow({ download: true }); return false; }
         } : null,
         { label: 'Später', value: 'later' },
         {
@@ -455,7 +576,7 @@
     } else if (detail.kind === 'safety-dropped') {
       BAO.toast.show('Der Speicher wurde knapp: Die Sicherheitskopie vom letzten Einlesen musste dem '
         + 'laufenden Bestand weichen.', {
-        actionLabel: 'Sicherungsdatei erstellen', onAction: function () { BAO.app.backupNow(); }, timeout: 14000
+        actionLabel: 'Sicherungsdatei erstellen', onAction: function () { BAO.app.backupNow({ download: true }); }, timeout: 14000
       });
     }
   }

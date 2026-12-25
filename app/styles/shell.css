@@ -28,11 +28,14 @@
 .topbar__brand { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .brand__mark { color: var(--brand); display: flex; }
 .brand__text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
-.brand__text strong { font-family: var(--font-display); font-size: var(--fs-lg); letter-spacing: -.01em; }
+.brand__text strong { font-family: var(--font-display); font-size: var(--fs-lg); letter-spacing: -.01em; white-space: nowrap; }
 .brand__text small { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .topbar__context { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; }
-.topbar__actions { display: flex; align-items: center; gap: var(--sp-1); }
+/* Wird die Kopfzeile eng, kürzt sich der Name der Reihe – über die Auswahl
+   von Fach und Lerngruppe schiebt er sich nicht. */
+.topbar__context .chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar__actions { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
 .topbar__actions .kbd { margin-left: 2px; }
 
 .ctx-select {
@@ -44,7 +47,7 @@
 .ctx-select__label { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .ctx-select select {
   border: none; background: transparent; min-height: 30px; padding: 0 26px 0 4px;
-  font-weight: 600; width: auto; max-width: 26ch;
+  font-weight: 600; width: auto; max-width: 26ch; min-width: 0; flex: 0 1 auto; text-overflow: ellipsis;
   background-position: calc(100% - 12px) 50%, calc(100% - 7px) 50%;
 }
 .ctx-select select:focus-visible { outline-offset: 0; }
@@ -54,10 +57,15 @@
   background: var(--subject-soft); color: var(--subject-color);
 }
 
-@media (max-width: 1080px) {
-  .btn__label { display: none; }
+/* Auf dem Laptop mit 1280 Bildpunkten Breite wird es in der Kopfzeile eng:
+   Erst fallen die Wörter „Fach“ und „Lerngruppe“ und der Tastenhinweis weg,
+   darunter auch die Beschriftungen der Knöpfe. */
+@media (max-width: 1320px) {
   .topbar__actions .kbd { display: none; }
   .ctx-select__label { display: none; }
+}
+@media (max-width: 1140px) {
+  .btn__label { display: none; }
 }
 
 /* --- Bleibende Meldung zum Speicher ---------------------------------------
@@ -139,7 +147,8 @@
   .appfoot { padding: 0 var(--sp-2); }
   .appfoot__left { display: none; }
   .appfoot__side { flex: 1 1 auto; justify-content: space-between; gap: var(--sp-2); }
-  .appfoot:not([data-storage="error"]) .appfoot__right { font-size: 0; gap: 0; }
+  .appfoot:not([data-storage="error"]) .appfoot__right { font-size: 0; }
+  .appfoot:not([data-storage="error"]) .appfoot__right::before { margin-right: 0; vertical-align: middle; }
   .view__head { margin-bottom: var(--sp-4); }
   .bulkbar { border-radius: var(--r-lg); }
 }
@@ -161,35 +170,43 @@
 
 /* --- Fußzeile ----------------------------------------------------------- */
 .appfoot {
-  grid-area: foot;
-  display: flex; align-items: center; justify-content: space-between;
+  grid-area: foot; min-width: 0;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-4);
   padding: 0 var(--sp-4);
   border-top: 1px solid var(--line); background: var(--surface);
   color: var(--muted); font-size: var(--fs-xs);
 }
-.appfoot__right { display: flex; align-items: center; gap: var(--sp-2); }
+/* Wie breit die drei Angaben sind, hängt von der Schrift des Geräts ab. Reicht
+   der Platz nicht, weichen sie in dieser Reihenfolge und enden mit „…“: erst
+   der Programmname, dann der Speicherstand, zuletzt der Stand der Sicherung.
+   Nichts ragt über den Rand. */
+.appfoot__left { flex: 0 100000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.appfoot__side { flex: 0 1 auto; display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
+.appfoot__right {
+  flex: 0 1000 auto; min-width: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
 .appfoot__right::before {
-  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--ok);
+  content: ""; display: inline-block; width: 7px; height: 7px; margin-right: var(--sp-2);
+  border-radius: 50%; background: var(--ok); vertical-align: 1px;
 }
 /* Stand der Sicherungsdatei – ein Klick erstellt sie. */
-.appfoot__left { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.appfoot__side { display: flex; align-items: center; gap: var(--sp-4); min-width: 0; }
 .appfoot__backup {
-  display: inline-flex; align-items: center; gap: var(--sp-2);
-  min-height: 22px; padding: 0 var(--sp-2);
+  flex: 0 1 auto; min-width: 0; min-height: 22px; padding: 0 var(--sp-2);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   border: 1px solid transparent; border-radius: var(--r-pill);
-  background: transparent; color: inherit; font: inherit; cursor: pointer; white-space: nowrap;
+  background: transparent; color: inherit; font: inherit; cursor: pointer;
 }
 .appfoot__backup:hover { border-color: var(--line-strong); color: var(--ink); }
 .appfoot__backup[data-backup="open"] { color: var(--ink-2); }
 .appfoot__backup[data-backup="due"] {
   color: var(--st-revisit); background: var(--st-revisit-soft); border-color: var(--st-revisit); font-weight: 600;
 }
-.appfoot__right { white-space: nowrap; }
 .appfoot[data-storage="error"] .appfoot__right { color: var(--danger); }
 .appfoot[data-storage="error"] .appfoot__right::before { background: var(--danger); }
 
 /* --- Schnellsuche (Befehlspalette) -------------------------------------- */
+.palette-root:empty { display: none; }
 .palette-backdrop {
   position: fixed; inset: 0; z-index: 85; background: rgba(16, 20, 27, .38);
   display: flex; justify-content: center; padding-top: 12vh;

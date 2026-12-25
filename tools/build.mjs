@@ -3,6 +3,11 @@
    Alle Stylesheets und Skripte werden eingebettet – die Datei läuft danach
    ohne Webserver, ohne Internet und ohne weitere Dateien.
    Aufruf:  node tools/build.mjs
+
+   Derselbe Quelltext ergibt immer dieselbe Datei, Zeichen für Zeichen: Im
+   Kopf steht die Version, kein Zeitstempel. So zeigt die Versionsverwaltung
+   nur echte Änderungen, und die Selbstprüfung (tools/check.mjs) kann
+   feststellen, ob die ausgelieferte Datei zum Quelltext passt.
    ========================================================================== */
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import { dirname, resolve, join } from 'node:path';
@@ -22,7 +27,8 @@ async function readPackageVersion() {
   return pkg.version;
 }
 
-async function build() {
+/** Setzt die Einzeldatei zusammen und gibt sie als Text zurück – ohne etwas zu schreiben. */
+export async function compose() {
   const version = await readPackageVersion();
   let html = await readFile(join(appDir, 'index.html'), 'utf8');
   const inlined = [];
@@ -75,23 +81,30 @@ async function build() {
   }
 
   const banner = `<!--\n  Boîte à Oublis ${version} – © Florian Nowak\n`
-    + `  Erzeugt am ${new Date().toISOString()} aus app/index.html.\n`
+    + `  Erzeugt aus app/index.html (npm run build).\n`
     + `  Diese Datei ist vollständig eigenständig: einfach im Browser öffnen.\n-->\n`;
   html = banner + html;
 
   if (/<script src="|<link[^>]*rel="stylesheet"[^>]*href="(?!data:)/.test(html)) {
     throw new Error('Es sind noch externe Verweise enthalten – Build abgebrochen.');
   }
+  return { html, files: inlined.length };
+}
 
+async function build() {
+  const { html, files } = await compose();
   await mkdir(outDir, { recursive: true });
   await writeFile(outFile, html, 'utf8');
 
   const sizeKb = Math.round(Buffer.byteLength(html, 'utf8') / 1024);
-  console.log(`Fertig: dist/boite-a-oublis.html (${sizeKb} kB, ${inlined.length} Dateien eingebettet,`
+  console.log(`Fertig: dist/boite-a-oublis.html (${sizeKb} kB, ${files} Dateien eingebettet,`
     + ' Inhalt gegengeprüft)');
 }
 
-build().catch((error) => {
-  console.error('Build fehlgeschlagen:', error.message);
-  process.exit(1);
-});
+// Direkt aufgerufen (node tools/build.mjs, npm run build): Datei schreiben.
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  build().catch((error) => {
+    console.error('Build fehlgeschlagen:', error.message);
+    process.exit(1);
+  });
+}

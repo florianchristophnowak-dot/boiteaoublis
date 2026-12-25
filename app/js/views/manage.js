@@ -12,13 +12,16 @@
   var schema = BAO.schema;
   var select = BAO.select;
 
+  // Jede Farbe erreicht auf ihrem hellen Ton 4,5 : 1 – sie trägt den Namen des
+  // Fachs. „was“ nennt den früheren, helleren Wert: Ein Fach, das ihn noch
+  // trägt, zeigt im Dialog trotzdem seine Farbe als gewählt.
   var PALETTE = [
-    { color: '#2b5c8a', soft: '#e6eef7' },
-    { color: '#a4552f', soft: '#f8e9e1' },
-    { color: '#3d7a5c', soft: '#e5f1ec' },
-    { color: '#6d4b96', soft: '#eee8f7' },
-    { color: '#a3792a', soft: '#f8f0dd' },
-    { color: '#8a3a52', soft: '#f8e6ea' }
+    { name: 'Blau', color: '#2b5c8a', soft: '#e6eef7' },
+    { name: 'Rostrot', color: '#a4552f', soft: '#f8e9e1' },
+    { name: 'Grün', color: '#38735a', soft: '#e5f1ec', was: '#3d7a5c' },
+    { name: 'Violett', color: '#6d4b96', soft: '#eee8f7' },
+    { name: 'Ocker', color: '#8a6520', soft: '#f8f0dd', was: '#a3792a' },
+    { name: 'Weinrot', color: '#8a3a52', soft: '#f8e6ea' }
   ];
 
   /* --- Fach -------------------------------------------------------------------- */
@@ -29,13 +32,31 @@
     var fieldName = ui.textField({ label: 'Fach oder Fremdsprache', value: data.name, placeholder: 'z. B. Spanisch' });
     var fieldShort = ui.textField({ label: 'Kürzel', value: data.short, placeholder: 'ES' });
 
+    // Die Sprache bestimmt die Artikelfarben und sagt Vorleseprogrammen, wie
+    // die Einträge klingen. Meist verrät sie schon der Name des Fachs.
+    function autoLabel() {
+      var guessed = BAO.lang.labelOf(BAO.lang.guess(fieldName.input.value));
+      return 'Automatisch nach dem Namen' + (guessed ? ' (' + guessed + ')' : ' (nicht erkannt)');
+    }
+    var fieldLang = ui.selectField({
+      label: 'Sprache der Einträge', value: data.lang || '',
+      options: [{ value: '', label: autoLabel() }]
+        .concat(BAO.lang.LANGUAGES.map(function (l) { return { value: l.code, label: l.label }; }))
+        .concat([{ value: BAO.lang.OTHER, label: 'Andere Sprache oder kein Sprachfach' }])
+    });
+    var langSelect = util.$('select', fieldLang);
+    fieldLang.appendChild(h('span.hint', {
+      text: 'Bestimmt die Artikelfarben (le, la · el, la · der, die, das) und die Aussprache durch Vorleseprogramme.'
+    }));
+    fieldName.input.addEventListener('input', function () { langSelect.options[0].textContent = autoLabel(); });
+
     var chosen = { color: data.color, soft: data.colorSoft };
     var swatches = h('div.row');
     PALETTE.forEach(function (entry) {
-      var button = h('button.btn.btn--icon', {
+      var button = h('button.btn.btn--icon.color-swatch', {
         type: 'button',
-        title: 'Farbe wählen',
-        'aria-label': 'Farbe wählen',
+        title: entry.name,
+        'aria-label': entry.name,
         style: { background: entry.color, 'border-color': entry.color, width: '34px', 'min-height': '30px' },
         onclick: function () {
           chosen = { color: entry.color, soft: entry.soft };
@@ -43,7 +64,8 @@
           button.setAttribute('aria-pressed', 'true');
         }
       });
-      button.setAttribute('aria-pressed', entry.color === data.color ? 'true' : 'false');
+      button.setAttribute('aria-pressed',
+        entry.color === data.color || entry.was === data.color ? 'true' : 'false');
       swatches.appendChild(button);
     });
 
@@ -53,6 +75,7 @@
       width: '520px',
       initialFocus: 'input',
       body: h('div.stack', {}, h('div.grid2', {}, fieldName, fieldShort),
+        fieldLang,
         h('div.field', {}, h('label', { text: 'Farbe' }), swatches)),
       actions: [
         { label: 'Abbrechen', value: null, kind: 'ghost' },
@@ -64,6 +87,7 @@
             var values = {
               name: name,
               short: (fieldShort.input.value.trim() || name.slice(0, 2)).toUpperCase().slice(0, 3),
+              lang: langSelect.value,
               color: chosen.color, colorSoft: chosen.soft
             };
             BAO.store.commit(isNew ? 'Fach angelegt' : 'Fach bearbeitet', function (draft) {
@@ -409,32 +433,35 @@
         h('span.chip.chip--outline', { text: group.schoolYear }),
         group.archived ? h('span.chip.chip--st-archived', {}, h('i.dot'), 'archiviert') : null,
         h('span.hint', { text: summary }),
-        h('span.spacer'),
-        h('button.btn.btn--sm', {
-          type: 'button', text: 'Öffnen',
-          onclick: function () { app.setContext(subject.id, group.id); app.go('wortschatz'); }
-        }),
-        h('button.btn.btn--sm', {
-          type: 'button', text: 'Ins nächste Schuljahr',
-          title: 'Jahrgangsstufe erhöhen und den Bestand mitnehmen',
-          onclick: function () { promoteGroup(group); }
-        }),
-        h('button.btn.btn--ghost.btn--sm.btn--icon', {
-          type: 'button', title: 'Lerngruppe bearbeiten', onclick: function () { editGroup(group, subject.id); }
-        }, ui.icon('edit', 15)),
-        h('button.btn.btn--ghost.btn--sm.btn--icon', {
-          type: 'button', title: group.archived ? 'Aus dem Archiv holen' : 'Archivieren',
-          onclick: function () {
-            BAO.store.commit(group.archived ? 'Lerngruppe reaktiviert' : 'Lerngruppe archiviert', function (draft) {
-              var target = select.group(draft, group.id);
-              if (target) target.archived = !target.archived;
-            });
-            BAO.toast.undoable(group.archived ? 'Lerngruppe ist wieder aktiv.' : 'Lerngruppe archiviert.');
-          }
-        }, group.archived ? '↺' : ui.icon('archive', 15)),
-        h('button.btn.btn--ghost.btn--sm.btn--icon', {
-          type: 'button', title: 'Lerngruppe löschen', onclick: function () { removeGroup(group); }
-        }, ui.icon('trash', 15))
+        // Die Aktionen bleiben beisammen: Wird die Zeile eng, rücken sie
+        // gemeinsam in die nächste – ein einzelner Knopf bleibt nicht zurück.
+        h('div.grp__actions', {},
+          h('button.btn.btn--sm', {
+            type: 'button', text: 'Öffnen',
+            onclick: function () { app.setContext(subject.id, group.id); app.go('wortschatz'); }
+          }),
+          h('button.btn.btn--sm', {
+            type: 'button', text: 'Ins nächste Schuljahr',
+            title: 'Jahrgangsstufe erhöhen und den Bestand mitnehmen',
+            onclick: function () { promoteGroup(group); }
+          }),
+          h('button.btn.btn--ghost.btn--sm.btn--icon', {
+            type: 'button', title: 'Lerngruppe bearbeiten', onclick: function () { editGroup(group, subject.id); }
+          }, ui.icon('edit', 15)),
+          h('button.btn.btn--ghost.btn--sm.btn--icon', {
+            type: 'button', title: group.archived ? 'Aus dem Archiv holen' : 'Archivieren',
+            onclick: function () {
+              BAO.store.commit(group.archived ? 'Lerngruppe reaktiviert' : 'Lerngruppe archiviert', function (draft) {
+                var target = select.group(draft, group.id);
+                if (target) target.archived = !target.archived;
+              });
+              BAO.toast.undoable(group.archived ? 'Lerngruppe ist wieder aktiv.' : 'Lerngruppe archiviert.');
+            }
+          }, group.archived ? '↺' : ui.icon('archive', 15)),
+          h('button.btn.btn--ghost.btn--sm.btn--icon', {
+            type: 'button', title: 'Lerngruppe löschen', onclick: function () { removeGroup(group); }
+          }, ui.icon('trash', 15))
+        )
       ),
       group.note ? h('div.hint', { text: group.note }) : null,
       h('details.form-more', {},

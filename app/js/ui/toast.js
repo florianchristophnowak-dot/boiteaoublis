@@ -7,11 +7,10 @@
   'use strict';
 
   var h = BAO.util.h;
-  var root = null;
 
+  /* Der Behälter zieht mit ins Vollbild des Whiteboards (siehe ui/layers.js). */
   function ensureRoot() {
-    if (!root) root = document.getElementById('toast-root');
-    return root;
+    return BAO.layers.root('toast-root');
   }
 
   function show(message, options) {

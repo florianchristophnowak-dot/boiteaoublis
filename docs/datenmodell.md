@@ -8,8 +8,8 @@ Quelle der Wahrheit ist `app/js/core/schema.js`.
 ```json
 {
   "kind": "boite-a-oublis.backup",
-  "appVersion": "1.2.0",
-  "schemaVersion": 3,
+  "appVersion": "1.3.0",
+  "schemaVersion": 4,
   "exportedAt": "2026-09-07T18:12:00.000Z",
   "counts": { "subjects": 2, "groups": 2, "…": 0 },
   "data": { /* der vollständige Zustand, siehe unten */ }
@@ -17,12 +17,14 @@ Quelle der Wahrheit ist `app/js/core/schema.js`.
 ```
 
 Ein Import akzeptiert auch den bloßen Zustand (ohne Hülle), sofern er `schemaVersion` und `lexemes` enthält.
+Eine Sicherungsdatei enthält immer die vollständige Handschrift, gleich wo der Browser sie ablegt (siehe
+„Im Speicher des Browsers“).
 
 ## Zustand
 
 ```js
 {
-  schemaVersion: 3,
+  schemaVersion: 4,
   meta:     { appVersion, createdAt, updatedAt, seededAt,
               lastBackupAt, unsavedSince, changedAt },   // Stand der Sicherung, siehe unten
   settings: { … },                 // siehe unten
@@ -73,6 +75,7 @@ Fachweite Satzanfänge (ohne `groupId`) gelten ohnehin für alle Lerngruppen und
 |---|---|
 | `id`, `name` | z. B. `sub_fr`, „Französisch“ |
 | `short` | Kürzel für die Kopfzeile („FR“) |
+| `lang` | Sprache der Einträge als Kürzel (`fr`, `es`, `it`, `de` …). Leer = am Namen des Fachs erkannt, `und` = bewusst keine der Liste. Bestimmt die Artikelfarben und das `lang`-Attribut; ausgewertet von `BAO.lang.ofSubject` (`core/lang.js`). |
 | `color`, `colorSoft` | Fachfarbe, konsistent in der ganzen Oberfläche |
 | `order` | Reihenfolge in der Auswahl |
 
@@ -235,6 +238,10 @@ Breite `width`. Wie stark der Stift dem Druck nachgibt, steht als Vorliebe in
 Die Schreibwerkzeuge merken sich Werkzeug, Farbe, Breite und Stil in `settings.whiteboard`; wie alle
 Einstellungen bleiben diese Vorlieben beim Zusammenführen lokal.
 
+Im laufenden Programm sind die Liste `strokes` und jeder Strich darin eingefroren und werden zwischen
+Zustand, Entwurf und „Rückgängig“ geteilt. Wer Striche ändert, setzt eine neue Liste ein (siehe
+[Entwicklung](entwicklung.md), „Handschrift gehört zum Zustand“).
+
 ### `settings`
 
 | Feld | Bedeutung |
@@ -265,11 +272,52 @@ in der Steuerung einzelne Felder übersteuern; ein Stufenwechsel setzt die Über
 
 ## Im Speicher des Browsers
 
-| Schlüssel | Inhalt |
+Der Bestand liegt an zwei Orten: als ein Dokument im lokalen Speicher (`localStorage`) und, was die
+Handschrift angeht, in der Datenbank des Browsers (IndexedDB).
+
+| Schlüssel im `localStorage` | Inhalt |
 |---|---|
-| `bao.state.v1` | der Zustand als JSON-Text |
+| `bao.state.v1` | der Zustand als JSON-Text, das *Dokument* |
 | `bao.safety.v1` | Sicherheitskopie vor dem letzten Ersetzen (Import, Zurücksetzen): `{ savedAt, state }` |
 | `bao.state.v1.broken.<Zeitstempel>` | ein beiseitegelegter Stand, unverändert. Er entsteht, bevor etwas an die Stelle eines unlesbaren oder reparierten Bestands tritt; unter *Daten* lässt er sich als Datei sichern und löschen. |
+
+### Handschrift: die Datenbank `bao.ink`
+
+Gibt es die Datenbank, stehen im Dokument keine Striche: Den Whiteboards fehlt dort das Feld `strokes`,
+und am Ende des Dokuments steht ein Verweis:
+
+```js
+"inkStore": {
+  "gen": "…",                    // die Generation: ein in sich geschlossener Satz Handschrift
+  "rev": 17,                     // ihr Stand – so viele Schreibaktionen hat die Datenbank bestätigt
+  "counts": { "wbd_…": 212 }     // Strichzahl je Whiteboard, zur Kontrolle beim Lesen
+}
+```
+
+Beiseitegelegte Stände sind genauso gebaut, die Sicherheitskopie in aller Regel auch; sie verweisen auf die
+Generation, die zu ihrer Zeit galt, und die bleibt dafür in der Datenbank liegen. (Ist beim Anlegen der
+Sicherheitskopie noch nicht jeder Strich bestätigt, enthält sie die Striche selbst.) Der Verweis gehört nur
+zu dieser Ablage: Im Zustand des laufenden Programms und in einer Sicherungsdatei kommt `inkStore` nicht
+vor, dort stehen die Striche selbst. Wer einen beiseitegelegten Stand als Datei sichert, bekommt ihn
+deshalb um die Striche aus der Datenbank ergänzt. Trägt eine eingelesene Datei doch nur den Verweis – das
+kann nur geschehen, wenn die Datenbank beim Sichern nicht erreichbar war –, sagt der Import, dass sie keine
+Handschrift enthält.
+
+Die Datenbank (Version 1) hat zwei Tabellen:
+
+| Tabelle | Schlüssel | Wert |
+|---|---|---|
+| `gens` | `gen` | `{ rev, building, createdAt, writtenAt }` – `building` ist gesetzt, solange die Generation noch aufgebaut wird |
+| `blocks` | `[gen, Kennung des Whiteboards, Platz]` | `{ s: [ Strich, … ] }` – höchstens 64 Striche, in der Reihenfolge des Whiteboards |
+
+Geschrieben wird je Änderung eine Transaktion: Sie prüft zuerst `rev`, ersetzt dann nur die betroffenen
+Blöcke und setzt `rev` weiter. Wer liest, bekommt Blöcke und Stand aus einer Transaktion, also immer einen
+zusammengehörigen Stand. Das Dokument nennt nur, was die Datenbank bestätigt hat; ist sie beim Lesen weiter
+als der Verweis, zählt ihr Stand.
+
+Gibt es keine Datenbank, stehen die Striche wie in einer Sicherungsdatei im Dokument, und `inkStore` fehlt.
+Beide Formen liest jede Programmversion ab Datenversion 4; ein Dokument mit Strichen zieht von selbst in
+die Datenbank um, sobald es eine gibt.
 
 `app/js/core/store.js` schreibt nur, was sich im eigenen Fenster geändert hat. Vor jedem Schreiben
 vergleicht es den abgelegten Text mit dem, den es zuletzt selbst gelesen oder geschrieben hat. Weicht er
@@ -282,10 +330,20 @@ Solange eine Entscheidung aussteht, ist der Speicher angehalten und es wird nich
 | `reason` | Lage |
 |---|---|
 | `corrupt` | Der abgelegte Bestand ist nicht lesbar. |
-| `repaired` | Er war lesbar, aber erst nach Reparaturen durch `validateState`. |
+| `repaired` | Er war lesbar, aber erst nach Reparaturen durch `validateState` – oder es fehlt Handschrift, siehe unten. |
 | `newer` | Er hat eine höhere `schemaVersion` als diese Programmversion – nur ansehen. |
 | `conflict` | Ein anderes Fenster hat gespeichert, während es hier Ungespeichertes gab. |
 | `foreign` | Ein anderes Fenster hat etwas abgelegt, das dieses nicht übernehmen kann – neu laden. |
+
+Fehlt beim Start Handschrift, nennt `hold()` unter `ink` zusätzlich, was los ist; `inkOnly` sagt, ob der
+Bestand sonst in Ordnung ist, und `inkLost` zählt die fehlenden Striche je Whiteboard.
+
+| `ink` | Lage |
+|---|---|
+| `unavailable` | Die Datenbank antwortet nicht. Die Striche können noch da sein. |
+| `missing` | Die Generation, auf die das Dokument verweist, gibt es nicht mehr – der Browser hat die Datenbank geleert. |
+| `short` | Die Generation ist da, aber auf mindestens einem Whiteboard liegen weniger Striche, als das Dokument nennt. |
+| `behind` | Die Datenbank ist auf einem älteren Stand als das Dokument, ohne dass Striche fehlen: Eine Änderung an vorhandenen Strichen ist nicht angekommen. |
 
 Der Speicherstand geht als Ereignis `bao:storage` an die Oberfläche, besondere Vorfälle als
 `bao:incident`; `app/js/ui/safeguard.js` macht daraus die bleibende Meldung und die Rückfragen.
@@ -295,7 +353,10 @@ Der Speicherstand geht als Ereignis `bao:storage` an die Oberfläche, besondere 
 `app/js/core/migrations.js` enthält eine geordnete Liste von Schritten, die den Bestand jeweils um genau
 eine Version anheben. Version 2 hat `boards` und `settings.simpleMode` ergänzt; ein vorhandener Bestand
 behält dabei die vollständige Ansicht, ein frisch angelegter startet in der Grundform. Version 3 hat
-`whiteboards` und `settings.whiteboard` ergänzt. Eine neue Version bedeutet:
+`whiteboards` und `settings.whiteboard` ergänzt. Version 4 ändert am Zustand nichts: Seit ihr kann die
+Handschrift in der Datenbank des Browsers liegen, und die höhere Nummer sorgt dafür, dass eine ältere
+Programmdatei ein Dokument ohne Striche nur zum Ansehen öffnet, statt es mit leeren Whiteboards wieder
+abzulegen. Eine neue Version bedeutet:
 
 1. `SCHEMA_VERSION` in `schema.js` erhöhen,
 2. einen Schritt `{ to: n, describe, run(state) }` an `STEPS` anhängen,
@@ -336,7 +397,7 @@ eingebauter Zeichentastatur. `BAO.ipa.LAYOUTS` enthält die Register; jede Taste
   show: '◌̃' }` zeigt ein Kombinationszeichen auf dem gepunkteten Kreis).
 
 Ein weiteres Register braucht nur einen zusätzlichen Eintrag in `LAYOUTS`. `layoutForSubject` wählt das
-Register anhand des Fachnamens vor.
+Register anhand der Sprache des Fachs vor.
 
 ## Verwendungen (kommunikative Funktionen)
 
