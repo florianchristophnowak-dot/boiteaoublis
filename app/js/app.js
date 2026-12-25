@@ -69,9 +69,16 @@
     return (isSimple() && route.simpleLabel) ? route.simpleLabel : route.label;
   }
 
+  /* Eine verstümmelte Adresse („#/wortbank/100%“) darf den Start nicht
+     aufhalten: Was sich nicht entschlüsseln lässt, bleibt stehen, wie es ist –
+     und führt, weil es zu nichts passt, zur Startseite. */
+  function decodePart(part) {
+    try { return decodeURIComponent(part); } catch (err) { return part; }
+  }
+
   function parseHash() {
     var hash = String(window.location.hash || '').replace(/^#\/?/, '');
-    var parts = hash.split('/').filter(Boolean).map(decodeURIComponent);
+    var parts = hash.split('/').filter(Boolean).map(decodePart);
     var path = parts[0] || homePath();
     var route = ROUTES.filter(function (r) { return r.path === path; })[0];
     if (!route) route = ROUTES.filter(function (r) { return r.path === homePath(); })[0] || ROUTES[0];
@@ -321,6 +328,9 @@
     }
     mountedView = view || null;
 
+    // Liegen Meldungen und Dialoge gerade im Vollbild einer Fläche, die jetzt
+    // abgebaut wird, kommen sie vorher heraus (siehe ui/layers.js).
+    BAO.layers.release(host);
     util.clear(host);
     if (!view) {
       host.appendChild(h('div.view', {}, ui.emptyState({
@@ -350,6 +360,7 @@
     renderBackupState();
     current.lastPath = current.path;
     if (main) main.scrollTop = viewScrollTop[current.path] || 0;
+    BAO.layers.sync();
     restoreFocus(host, focusMemo);
   }
 
@@ -461,7 +472,7 @@
     backdrop.addEventListener('mousedown', function (event) { if (event.target === backdrop) closeSearch(); });
 
     paletteNode = backdrop;
-    document.getElementById('overlay-root').appendChild(backdrop);
+    BAO.layers.root('palette-root').appendChild(backdrop);
     refresh();
     input.focus();
   }

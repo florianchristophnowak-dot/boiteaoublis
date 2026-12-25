@@ -224,6 +224,15 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .modal__guard-text { flex: 1 1 16rem; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 
+/* --- Ebenen im Vollbild ---------------------------------------------------
+   Meldungen, Dialoge und die Schnellsuche ziehen mit in ein Vollbild-Element
+   (siehe js/ui/layers.js). Das Whiteboard schaltet die Textauswahl ab – in
+   diesen Ebenen gilt sie wieder, sonst ließe sich in manchen Browsern nicht
+   in die Felder tippen. */
+:fullscreen > .toast-root, :fullscreen > .modal-root, :fullscreen > .palette-root {
+  -webkit-user-select: text; user-select: text;
+}
+
 /* --- Formular-Raster ---------------------------------------------------- */
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-3); }

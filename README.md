@@ -279,7 +279,10 @@ Textmarkerfarben passen sich hellem und dunklem Papier an.
 ### Fläche und Daten
 
 Der Hintergrund ist Blanko, Linien, Kästchen oder Punkte. `F` schaltet das Vollbild ein, `+` `−` `0` steuern
-den Zoom, **Einpassen** holt alles Geschriebene ins Bild. Ein Whiteboard gehört wie eine Tafel einer
+den Zoom, **Einpassen** holt alles Geschriebene ins Bild. Auch im Vollbild bleibt alles erreichbar:
+Meldungen, die Schnellsuche (`Strg + K`) und die Live-Hilfe (`Strg + L`) erscheinen über der Fläche. Wer
+sehr lange ohne abzusetzen schreibt, merkt nichts davon, dass die App den Strich nach 6.000 Stellen
+teilt – die Tinte folgt dem Stift weiter. Ein Whiteboard gehört wie eine Tafel einer
 Lerngruppe; die Übersicht zeigt eine Vorschau jedes Whiteboards. Die Striche liegen im gewöhnlichen Bestand:
 automatisch lokal gespeichert, in Export und Import enthalten und mit `Strg + Z` rückgängig – Strich für Strich.
 
@@ -441,8 +444,9 @@ was die Lernenden sehen.
 Abschnittsweise, nie fließend. Intervall frei wählbar (Voreinstellungen 20–90 s), sofortiges Pausieren und
 Fortsetzen, Vor- und Zurückspringen, verständliche Fortschrittsanzeige. Am Ende bleibt die letzte Seite
 stehen – ein Neustart passiert nur, wenn er ausdrücklich eingeschaltet ist. Der **Abschreibmodus** friert die
-Seite ein und blockiert die Automatik. Eine **Live-Hilfe pausiert automatisch**. Systemweit reduzierte
-Bewegung (`prefers-reduced-motion`) schaltet alle Übergänge ab.
+Seite ein und blockiert die Automatik. Eine **Live-Hilfe pausiert automatisch**. Die Restzeit folgt der
+Uhr: Auch wenn das Steuerfenster im Hintergrund liegt und der Browser es bremst, wechseln die Seiten zur
+eingestellten Zeit. Systemweit reduzierte Bewegung (`prefers-reduced-motion`) schaltet alle Übergänge ab.
 
 ---
 
@@ -547,7 +551,8 @@ boite-a-oublis/
 │       │                         selectors, search, csv, backup,
 │       │                         stock (Bestandspflege: wiedererkennen, kopieren, entfernen)
 │       ├── data/seed.js          Beispieldaten
-│       ├── ui/                   toast, modal, components, ipa (Lautschrift-Tastatur),
+│       ├── ui/                   layers (Meldungen und Dialoge ziehen mit ins Vollbild), toast, modal,
+│       │                         components, ipa (Lautschrift-Tastatur),
 │       │                         print (Wortliste, Vokabeltest), handover (Kopie für die Parallelklasse),
 │       │                         safeguard (Meldungen und Rückfragen zum Schutz des Bestands)
 │       ├── projection/           stage-style, deck, render, output, session,

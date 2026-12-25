@@ -230,6 +230,8 @@
       var promise = document.exitFullscreen();
       if (promise && promise.catch) promise.catch(function () { /* egal */ });
     }
+    // Ein Dialog, der im Vollbild der Leinwand lag, bleibt in der App.
+    if (BAO.layers) BAO.layers.release(overlayNode);
     if (overlayNode.parentNode) overlayNode.parentNode.removeChild(overlayNode);
     overlayNode = null;
     delete document.body.dataset.projecting;

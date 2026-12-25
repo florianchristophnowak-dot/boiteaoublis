@@ -244,7 +244,7 @@
       });
 
       openStack.push(api);
-      document.getElementById('modal-root').appendChild(backdrop);
+      BAO.layers.root('modal-root').appendChild(backdrop);
       document.addEventListener('keydown', onKey, true);
 
       window.requestAnimationFrame(function () {

@@ -741,9 +741,248 @@ async function checkTwoWindows(browser) {
   await context.close();
 }
 
-async function run() {
-  await mkdir(shotDir, { recursive: true });
-  const browser = await playwright.chromium.launch();
+/* --- 14h. Vollbild: Meldungen, Schnellsuche und Dialoge ------------------------ */
+async function checkFullscreenLayers(browser) {
+  section('14h. Vollbild: Meldungen, Schnellsuche und Dialoge bleiben sichtbar');
+  const { context, page, errors } = await openOwnApp(browser);
+
+  /** Liegt das zuletzt entstandene Element dieser Art sichtbar obenauf – im Vollbild auch im Vollbild-Element? */
+  const seen = (selector) => page.evaluate((sel) => {
+    const list = document.querySelectorAll(sel);
+    const node = list[list.length - 1];
+    if (!node) return 'fehlt';
+    const box = node.getBoundingClientRect();
+    if (!box.width || !box.height) return 'ohne Fläche';
+    const full = document.fullscreenElement;
+    if (full && !full.contains(node)) return 'außerhalb des Vollbilds';
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    return top && (node === top || node.contains(top)) ? 'sichtbar' : 'verdeckt';
+  }, selector);
+  const fullName = () => page.evaluate(() => (document.fullscreenElement ? document.fullscreenElement.className : ''));
+  const homes = () => page.evaluate(() => ['palette-root', 'modal-root', 'toast-root'].map((id) => {
+    const node = document.getElementById(id);
+    if (!node || !node.parentNode) return 'fehlt';
+    return node.parentNode === document.body ? 'body' : node.parentNode.className;
+  }).join(' '));
+  const toolNow = () => page.evaluate(() => BAO.views.whiteboard.controller().getTools().tool);
+  const focusTag = () => page.evaluate(() => {
+    const active = document.activeElement;
+    return active ? active.tagName + (active.className ? '.' + String(active.className).split(' ')[0] : '') : '';
+  });
+
+  await page.evaluate(() => { BAO.app.setContext('sub_fr', 'grp_fr9b'); BAO.app.go('whiteboard/wbd_fr_notes'); });
+  await page.waitForSelector('.wb-ink');
+  await page.waitForTimeout(250);
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => !!document.fullscreenElement);
+  check('Das Whiteboard steht im Vollbild', (await fullName()).split(' ')[0] === 'wb', await fullName());
+
+  // Kurzmeldung
+  await page.evaluate(() => { window.__closeToast = BAO.toast.show('Probe im Vollbild', { timeout: 0 }); });
+  check('Eine Kurzmeldung ist im Vollbild zu sehen', await seen('.toast') === 'sichtbar', await seen('.toast'));
+  await page.evaluate(() => window.__closeToast());
+
+  // Schnellsuche
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('.palette');
+  check('Die Schnellsuche öffnet sich im Vollbild sichtbar', await seen('.palette') === 'sichtbar', await seen('.palette'));
+  check('Der Cursor steht im Suchfeld', await focusTag() === 'INPUT.palette__input', await focusTag());
+  await page.keyboard.type('stage');
+  await page.waitForTimeout(150);
+  check('Im Vollbild getippt, in der Suche gelandet: Es gibt Treffer',
+    await page.evaluate(() => document.querySelectorAll('.palette__item').length) > 0);
+  check('Das Tippen hat kein Werkzeug umgeschaltet', await toolNow() === 'pen', await toolNow());
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(100);
+  check('Esc schließt die Schnellsuche',
+    await page.evaluate(() => !document.querySelector('.palette')));
+
+  // Live-Hilfe
+  await page.keyboard.press('Control+l');
+  await page.waitForSelector('.modal');
+  await page.waitForTimeout(150);
+  check('Die Live-Hilfe öffnet sich im Vollbild sichtbar', await seen('.modal') === 'sichtbar', await seen('.modal'));
+  check('Der Cursor steht im ersten Feld des Dialogs', (await focusTag()).startsWith('INPUT'), await focusTag());
+  await page.keyboard.type('m');
+  check('Ein Buchstabe landet im Feld und wechselt kein Werkzeug',
+    await page.evaluate(() => document.querySelector('.modal input').value) === 'm' && await toolNow() === 'pen',
+    await toolNow());
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');          // das Feld war ausgefüllt: erst die Rückfrage, dann zu
+  await page.waitForTimeout(150);
+  check('Der Dialog ist wieder zu', await dialogTitle(page) === '', await dialogTitle(page));
+  await page.keyboard.press('m');
+  check('Danach gehören die Tasten wieder dem Whiteboard (M wählt den Marker)', await toolNow() === 'marker', await toolNow());
+  await page.keyboard.press('t');
+  await page.screenshot({ path: join(shotDir, 'whiteboard-vollbild-ebenen.png') });
+
+  // Vollbild beenden: Die Ebenen ziehen zurück ans Ende der Seite
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.waitForTimeout(100);
+  check('Nach dem Vollbild liegen die Ebenen wieder am Ende der Seite', await homes() === 'body body body', await homes());
+
+  // Aus dem Vollbild heraus über die Schnellsuche woandershin
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => !!document.fullscreenElement);
+  await page.keyboard.press('Control+k');
+  await page.waitForSelector('.palette');
+  await page.keyboard.type('Parler de son stage');
+  await page.waitForTimeout(150);
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => BAO.app.currentRoute().path !== 'whiteboard');
+  await page.waitForFunction(() => !document.fullscreenElement);
+  await page.waitForTimeout(150);
+  check('Ein Treffer führt aus dem Vollbild heraus – die Ebenen gehen nicht mit der Fläche verloren',
+    await homes() === 'body body body', await homes());
+  await page.evaluate(() => { window.__closeToast = BAO.toast.show('Probe danach', { timeout: 0 }); });
+  check('Kurzmeldungen erscheinen danach wie gewohnt', await seen('.toast') === 'sichtbar', await seen('.toast'));
+  await page.evaluate(() => window.__closeToast());
+
+  // Leinwand der Projektion im Vollbild: Dialoge ja, Kurzmeldungen nein
+  await page.evaluate(() => {
+    BAO.app.go('projektion');
+    BAO.session.start(BAO.store.getState().banks[0].id, {});
+  });
+  await page.waitForTimeout(250);
+  await page.keyboard.press('f');
+  await page.waitForFunction(() => !!document.fullscreenElement);
+  check('Die Projektion steht im Vollbild', (await fullName()).split(' ')[0] === 'stage-overlay', await fullName());
+  await page.keyboard.press('Control+l');
+  await page.waitForSelector('.modal');
+  await page.waitForTimeout(150);
+  check('Die Live-Hilfe ist auch über der Leinwand zu sehen', await seen('.modal') === 'sichtbar', await seen('.modal'));
+  check('… und nimmt die Tastatur an', (await focusTag()).startsWith('INPUT'), await focusTag());
+  check('Kurzmeldungen bleiben von der Leinwand fern', (await homes()).split(' ')[2] === 'body', await homes());
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+  check('Esc schließt zuerst nur den Dialog',
+    await dialogTitle(page) === '' && await page.evaluate(() => BAO.output.isOverlayOpen()));
+  await page.keyboard.press('Control+l');
+  await page.waitForSelector('.modal');
+  await page.evaluate(() => BAO.output.closeOverlay());
+  await page.waitForTimeout(200);
+  check('Schließt die Leinwand, bleibt ein offener Dialog in der App',
+    await seen('.modal') === 'sichtbar' && (await homes()).split(' ')[1] === 'body', await seen('.modal') + ' / ' + await homes());
+  await page.keyboard.press('Escape');
+
+  check('keine Fehler im Vollbild', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+/* --- 14i. Drei kleine Fehler ----------------------------------------------------- */
+async function checkSmallFixes(browser) {
+  section('14i. Sehr langer Strich, verstümmelte Adresse, Automatik nach der Uhr');
+  const { context, page, errors, watch } = await openOwnApp(browser);
+
+  // Sehr langer Strich: Nach 6.000 Stellen setzt unbemerkt ein zweiter an.
+  await page.evaluate(() => { BAO.app.setContext('sub_fr', 'grp_fr9b'); BAO.app.go('whiteboard/wbd_fr_notes'); });
+  await page.waitForSelector('.wb-ink');
+  await page.waitForTimeout(250);
+  const before = await page.evaluate(() => BAO.views.whiteboard.controller().strokeCount());
+  const drawn = await page.evaluate(() => {
+    const canvas = document.querySelector('.wb-ink');
+    const box = canvas.getBoundingClientRect();
+    const fire = (kind, x, y, more) => canvas.dispatchEvent(new PointerEvent(kind, Object.assign({
+      pointerType: 'mouse', pointerId: 1, isPrimary: true, bubbles: true, cancelable: true,
+      clientX: x, clientY: y, pressure: 0.5, buttons: 1, button: 0
+    }, more || {})));
+    const left = box.left + 80;
+    const span = box.width - 160;
+    const steps = 6400;
+    let x = left;
+    let y = box.top + 80;
+    fire('pointerdown', x, y);
+    for (let i = 1; i <= steps; i++) {
+      // Schlangenlinie: Zeile für Zeile hin und her, immer 3 Pixel weiter
+      const way = i * 3;
+      const row = Math.floor(way / span);
+      const within = way % span;
+      x = left + (row % 2 ? span - within : within);
+      y = box.top + 80 + row * 14;
+      fire('pointermove', x, y);
+    }
+    fire('pointerup', x, y, { buttons: 0, pressure: 0 });
+    return { steps: steps, x: x, y: y };
+  });
+  await page.waitForTimeout(300);
+  const long = await page.evaluate((count) => {
+    const strokes = BAO.select.whiteboard(BAO.store.getState(), 'wbd_fr_notes').strokes.slice(count);
+    return strokes.map((s) => ({ n: s.points.length / 3, first: s.points.slice(0, 3), last: s.points.slice(-3), tool: s.tool, nib: s.nib || '' }));
+  }, before);
+  check('Aus einem endlosen Strich werden zwei', long.length === 2, JSON.stringify(long.map((s) => s.n)));
+  check('Der erste fasst genau 6.000 Stellen', long[0] && long[0].n === 6000, long[0] ? String(long[0].n) : '');
+  check('Der zweite setzt genau am Ende des ersten an – in derselben Art',
+    long[1] && long[0].last[0] === long[1].first[0] && long[0].last[1] === long[1].first[1]
+      && long[0].last[2] === long[1].first[2] && long[1].tool === long[0].tool && long[1].nib === long[0].nib,
+    JSON.stringify(long.map((s) => [s.first, s.last])));
+  check('Die Tinte folgt dem Stift bis zum Schluss: Keine Stelle geht verloren',
+    long.length === 2 && long[0].n + long[1].n === drawn.steps + 2, long.map((s) => s.n).join(' + ') + ' von ' + (drawn.steps + 1));
+  await page.screenshot({ path: join(shotDir, 'whiteboard-langer-strich.png') });
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(150);
+  check('Zweimal „Rückgängig“ nimmt beide Teile zurück',
+    await page.evaluate(() => BAO.views.whiteboard.controller().strokeCount()) === before);
+
+  // Verstümmelte Adresse
+  for (const hash of ['#/wortbank/100%', '#/%E0%A4%A', '#/%']) {
+    const broken = watch(await context.newPage());
+    await broken.goto(appUrl + hash);
+    await appReady(broken);
+    await broken.waitForTimeout(200);
+    const state = await broken.evaluate(() => ({
+      failed: (document.querySelector('.empty__title') || {}).textContent === 'Die App konnte nicht starten',
+      filled: document.querySelector('#view').children.length > 0 && document.querySelector('#rail').children.length > 0,
+      path: BAO.app.currentRoute().path
+    }));
+    check('Start mit der Adresse „' + hash + '“: Die App läuft', !state.failed && state.filled, JSON.stringify(state));
+    await broken.evaluate(() => { window.location.hash = '#/tafeln/%zz'; });
+    await broken.waitForTimeout(150);
+    check('… und auch ein späterer Sprung auf eine verstümmelte Adresse hält sie nicht auf',
+      await broken.evaluate(() => BAO.app.currentRoute().path) === 'tafeln');
+    await broken.close();
+  }
+
+  // Automatik: Die Restzeit folgt der Uhr, nicht der Zahl der Takte.
+  await page.evaluate(() => {
+    BAO.app.go('projektion');
+    const state = BAO.store.getState();
+    const bank = state.banks.filter((b) => b.title === 'Parler de son stage')[0] || state.banks[0];
+    BAO.session.start(bank.id, {});
+  });
+  await page.waitForTimeout(250);
+  const auto = await page.evaluate(async () => {
+    const out = { total: BAO.session.totalSlides(), started: BAO.session.play(), seconds: BAO.session.getState().auto.seconds };
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    out.early = BAO.session.getState().index;
+    out.remainingEarly = BAO.session.getState().auto.remaining;
+    // Das Fenster lag im Hintergrund und bekam keine Takte: Die Uhr ist trotzdem weitergelaufen.
+    const realNow = Date.now;
+    Date.now = () => realNow.call(Date) + (out.seconds - 1) * 1000;
+    await new Promise((resolve) => setTimeout(resolve, 900));
+    out.late = BAO.session.getState().index;
+    out.remainingLate = BAO.session.getState().auto.remaining;
+    Date.now = realNow;
+    BAO.session.pause();
+    return out;
+  });
+  check('Die Automatik läuft und zählt herunter',
+    auto.started && auto.total > 1 && auto.early === 0 && auto.remainingEarly < auto.seconds && auto.remainingEarly > auto.seconds - 2,
+    JSON.stringify(auto));
+  check('Ist die eingestellte Zeit auf der Uhr um, wechselt die Seite – auch wenn Takte ausgefallen sind',
+    auto.late === 1, JSON.stringify(auto));
+  check('Danach beginnt die Restzeit von vorn', auto.remainingLate > auto.seconds - 2, String(auto.remainingLate));
+
+  check('keine Fehler bei den drei Korrekturen', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+/* ==========================================================================
+   Der große Durchlauf: Abschnitte 1 bis 14b bauen aufeinander auf und teilen
+   sich einen Bestand – so, wie eine Lehrkraft die App nach und nach füllt.
+   ========================================================================== */
+async function checkMain(browser) {
   const context = await browser.newContext({
     viewport: { width: 1600, height: 950 },
     acceptDownloads: true
@@ -1132,11 +1371,14 @@ async function run() {
     BAO.session.setSeconds(5);
     const startIndex = BAO.session.getState().index;
     BAO.session.play();
-    // Intervall künstlich verkürzen, damit der Test nicht wartet.
-    BAO.session.getState().auto.remaining = 0.3;
+    // Die Automatik richtet sich nach der Uhr. Damit der Test nicht wartet,
+    // geht die Uhr für diesen Augenblick 4,7 Sekunden vor.
+    const realNow = Date.now;
+    Date.now = () => realNow.call(Date) + 4700;
     setTimeout(() => {
       const result = { startIndex, nowIndex: BAO.session.getState().index };
       BAO.session.pause();
+      Date.now = realNow;
       done(result);
     }, 900);
   }));
@@ -3177,14 +3419,14 @@ async function run() {
     await page.screenshot({ path: join(shotDir, 'wortschatz-auswahl.png') });
   }
 
-  /* --- 14c bis 14g. Schutz vor Datenverlust -------------------------------- */
-  await checkBoardKeyboard(browser);
-  await checkDialogs(browser);
-  await checkStockAtStart(browser);
-  await checkFullStorage(browser);
-  await checkTwoWindows(browser);
+  section('Konsolenausgaben');
+  check('keine Fehler in der Browserkonsole', consoleErrors.length === 0,
+    consoleErrors.slice(0, 5).join(' | '));
+  await context.close();
+}
 
-  /* --- 15. Portable Einzeldatei -------------------------------------------- */
+/* --- 15. Portable Einzeldatei ---------------------------------------------- */
+async function checkPortable(browser) {
   section('15. Portable Einzeldatei (dist/boite-a-oublis.html)');
   const portable = await browser.newContext({ viewport: { width: 1400, height: 900 } });
   const distPage = await portable.newPage();
@@ -3263,13 +3505,40 @@ async function run() {
 
   check('keine Fehler in der Einzeldatei', distErrors.length === 0, distErrors.slice(0, 3).join(' | '));
   await portable.close();
+}
 
-  /* --- Abschluss ---------------------------------------------------------- */
+/* ==========================================================================
+   Ablauf
+   Ohne Angabe läuft alles. Mit Kürzeln laufen nur die genannten Teile:
+     node tests/e2e.mjs 14c 14g      (npm test -- 14c 14g)
+   „haupt“ steht für die Abschnitte 1 bis 14b, die aufeinander aufbauen.
+   ========================================================================== */
+const PARTS = [
+  ['haupt', checkMain],
+  ['14c', checkBoardKeyboard],
+  ['14d', checkDialogs],
+  ['14e', checkStockAtStart],
+  ['14f', checkFullStorage],
+  ['14g', checkTwoWindows],
+  ['14h', checkFullscreenLayers],
+  ['14i', checkSmallFixes],
+  ['15', checkPortable]
+];
+
+async function run() {
+  const wanted = process.argv.slice(2).filter((arg) => !arg.startsWith('-')).map((arg) => arg.toLowerCase());
+  const unknown = wanted.filter((id) => !PARTS.some((part) => part[0] === id));
+  if (unknown.length) {
+    console.error('Unbekannter Teil: ' + unknown.join(', ') + '. Möglich sind: ' + PARTS.map((part) => part[0]).join(', '));
+    process.exit(2);
+  }
+
+  await mkdir(shotDir, { recursive: true });
+  const browser = await playwright.chromium.launch();
+  for (const [id, part] of PARTS) {
+    if (!wanted.length || wanted.includes(id)) await part(browser);
+  }
   await browser.close();
-
-  section('Konsolenausgaben');
-  check('keine Fehler in der Browserkonsole', consoleErrors.length === 0,
-    consoleErrors.slice(0, 5).join(' | '));
 
   console.log('\n' + passed + ' Prüfungen bestanden, ' + failed + ' fehlgeschlagen.');
   if (failed) {

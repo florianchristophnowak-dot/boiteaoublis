@@ -190,6 +190,7 @@
 .appfoot[data-storage="error"] .appfoot__right::before { background: var(--danger); }
 
 /* --- Schnellsuche (Befehlspalette) -------------------------------------- */
+.palette-root:empty { display: none; }
 .palette-backdrop {
   position: fixed; inset: 0; z-index: 85; background: rgba(16, 20, 27, .38);
   display: flex; justify-content: center; padding-top: 12vh;

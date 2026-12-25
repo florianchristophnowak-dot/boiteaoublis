@@ -24,6 +24,7 @@
   var MIN_ZOOM = 0.15;
   var MAX_ZOOM = 6;
   var GRID_STEP = 40;                 // Linienabstand in Weltpixeln
+  var MAX_STROKE_POINTS = 6000;       // so viele Stellen fasst ein Strich; danach setzt ein neuer an
 
   /* --- Werkzeuge --------------------------------------------------------------- */
 
@@ -1270,7 +1271,10 @@
           }
           return;
         }
-        if (n >= 3 * 6000) return;        // Schutz vor endlosen Strichen
+        if (n >= 3 * MAX_STROKE_POINTS) {
+          continueStroke(g);
+          pts = g.stroke.points;
+        }
         pts.push(ink.round1(wp.x), ink.round1(wp.y), round2(g.p));
         g.pending = null;
         g.resting = false;
@@ -1290,6 +1294,30 @@
       return stroke.tool !== 'highlighter' && !dirty.ink && !settleTimer && !inkCanvas.style.transform
         && !!seen && seen.cx === view.cx && seen.cy === view.cy && seen.zoom === view.zoom
         && strokesNow().length > 0;
+    }
+
+    /* Ein Strich fasst höchstens MAX_STROKE_POINTS Stellen. Wer ohne abzusetzen
+       weiterschreibt, bekommt an dieser Stelle unbemerkt einen zweiten: Der
+       volle Strich wird gespeichert, der nächste setzt genau dort an – mit
+       demselben Druck, damit keine Naht zu sehen ist. */
+    function continueStroke(g) {
+      var full = g.stroke;
+      var pts = full.points;
+      var n = pts.length;
+      var data = { tool: full.tool, color: full.color, width: full.width, points: [pts[n - 3], pts[n - 2], pts[n - 1]] };
+      if (full.nib) data.nib = full.nib;
+      var quick = canAppend(full);
+      appending = quick;
+      var saved = addStroke(whiteboardId, full);
+      appending = false;
+      if (quick && saved) {
+        applyView(ictx, view, size);
+        drawStroke(ictx, full, colors, 0, size.dpr * view.zoom, true);
+        ictx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+      } else {
+        dirty.ink = true;
+      }
+      g.stroke = schema.makeStroke(data);
     }
 
     /** Speichert den Strich. Steht er danach schon auf der Tinte, merkt sich die Geste das (appended). */
