@@ -353,11 +353,28 @@ Längenzeichen sowie Diakritika. Das zum Fach passende Register ist vorgewählt.
 
 ### Genus und Artikelfarben
 
-Das Genus wird zuerst am Artikel selbst erkannt (`le`, `la`, `un`, `une`, `el`, `il`, `der`, `die`, `das` …),
-sonst am Formhinweis (`m.`, `f.`, `n.`, auch `masculin`, `weiblich`, `neutrum`). Mehrdeutige Artikel wie
-`l’`, `les` oder `des` richten sich nach dem Formhinweis – deshalb steht bei `l’entreprise` im Feld
-*Formhinweis* ein `f.`. Gibt es keinen Anhaltspunkt, bleibt der Artikel neutral grau: **lieber keine Farbe
-als eine falsche.** Sprachen ohne Artikelgenus (Englisch) bleiben davon unberührt.
+Maskulin ist blau, feminin rot, neutrum grün. Welcher Artikel welches Genus zeigt, hängt von der
+**Sprache des Fachs** ab – `le` ist französisch maskulin, italienisch aber feminin Plural:
+
+| Sprache | Artikel mit Farbe | ohne Farbe, solange der Formhinweis fehlt |
+|---|---|---|
+| Französisch | `le` `un` `du` `au` · `la` `une` | `l’` `les` `des` |
+| Spanisch | `el` `un` `los` `unos` · `la` `una` `las` `unas` | – |
+| Italienisch | `il` `lo` `un` `uno` `i` `gli` · `la` `una` `un’` `le` | `l’` |
+| Portugiesisch | `o` `um` `os` `uns` · `a` `uma` `as` `umas` | – |
+| Deutsch | `der` · `die` `eine` · `das` | `ein`; `die` mit dem Hinweis `Pl.` |
+| Niederländisch | `het` (neutrum) | `de` |
+
+Der **Formhinweis hat das letzte Wort** (`m.`, `f.`, `n.`, auch `masculin`, `weiblich`, `neutrum`):
+`el agua` mit `f.` wird rot, `l’entreprise` mit `f.` ebenso, `les horaires` mit `m. pl.` blau. Der Hinweis
+darf auch gleich hinter dem Artikel stehen (`l’ (m.)`). Die häufigsten spanischen Feminina mit `el`
+(`el agua`, `el aula`, `el hambre` …) erkennt die App von selbst. `le / la` behält beide Farben. Gibt es
+keinen Anhaltspunkt, bleibt der Artikel neutral grau: **lieber keine Farbe als eine falsche.** Englisch
+und andere Sprachen ohne Artikelgenus bleiben ungefärbt – auch wenn im Formhinweis `n.` für *noun* steht.
+
+Die Sprache erkennt die App am Namen des Fachs („Französisch“, „Spanisch“, „DaZ“ …). Wer ein Fach anders
+nennt, wählt sie unter *Lerngruppen → Fach bearbeiten → Sprache der Einträge*. Ist die Sprache unbekannt,
+gilt eine gemeinsame Tabelle der häufigsten Artikel.
 
 Die Farben gelten überall gleich – in der Projektion, in der Wortschatzliste und im Wortbank-Editor.
 Auf dunklem Hintergrund werden dieselben Farben aufgehellt, damit sie lesbar bleiben.
@@ -548,6 +565,7 @@ boite-a-oublis/
 │   │   └── print.css             Wortliste und Vokabeltest auf dem Papier
 │   └── js/
 │       ├── core/                 util, storage, schema, migrations, store,
+│       │                         lang (Sprache eines Fachs, Artikel und Genus),
 │       │                         selectors, search, csv, backup,
 │       │                         stock (Bestandspflege: wiedererkennen, kopieren, entfernen)
 │       ├── data/seed.js          Beispieldaten

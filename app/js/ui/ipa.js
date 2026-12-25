@@ -158,6 +158,9 @@
   /** Passendes Tastaturbild zum Fach: „FR“ → Französisch usw. */
   function layoutForSubject(subject) {
     if (!subject) return LAYOUTS[0].id;
+    // Zuerst die Sprache des Fachs (gewählt oder am Namen erkannt), dann das Kürzel.
+    var lang = BAO.lang.ofSubject(subject);
+    if (layoutById(lang)) return lang;
     var text = util.fold(subject.name + ' ' + (subject.short || ''));
     if (/franz|french|francais|\bfr\b/.test(text)) return 'fr';
     if (/engl|\ben\b/.test(text)) return 'en';

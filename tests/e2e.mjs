@@ -978,6 +978,184 @@ async function checkSmallFixes(browser) {
   await context.close();
 }
 
+/* --- 14j. Genusfarben je Sprache -------------------------------------------------- */
+async function checkGenderByLanguage(browser) {
+  section('14j. Genusfarben je Sprache');
+  const { context, page, errors } = await openOwnApp(browser);
+
+  // Die Regeln selbst – ohne Oberfläche
+  const rules = await page.evaluate(() => {
+    const genders = (article, gram, lang, term) =>
+      BAO.lang.articleGenders(String(article).split(/[\s/]+/).filter(Boolean), gram, lang, term).join(',');
+    return {
+      guess: ['Französisch', 'Franz. bilingual', 'Spanisch', 'Italienisch', 'DaZ', 'Englisch', 'Sport'].map((name) => BAO.lang.guess(name)).join(' '),
+      seed: BAO.store.getState().subjects.map((s) => BAO.lang.ofSubject(s)).join(' '),
+      frLe: genders('le', '', 'fr'), itLe: genders('le', '', 'it', 'ragazze'),
+      frBoth: genders('le / la', 'm./f.', 'fr'), frElided: genders('l’', 'f.', 'fr'), frElidedBoth: genders('l’', 'm./f.', 'fr'),
+      frPlural: genders('les', 'm. pl.', 'fr'), frPluralBare: genders('les', '', 'fr'),
+      esAguaHint: genders('el', 'f.', 'es', 'agua'), esAgua: genders('el', '', 'es', 'agua'), esLibro: genders('el', '', 'es', 'libro'),
+      esLas: genders('las', '', 'es', 'casas'), esLos: genders('los', '', 'es', 'libros'),
+      itUn: genders('un’', '', 'it', 'amica'), itGli: genders('gli', '', 'it', 'amici'),
+      deDie: genders('die', '', 'de', 'Bewerbung'), dePlural: genders('die', 'Pl.', 'de', 'Eltern'), deDas: genders('das', '', 'de'),
+      enNoun: genders('the', 'n.', 'en'), nl: genders('de', '', 'nl') + '|' + genders('het', '', 'nl'),
+      unknown: genders('der', '', '') + '|' + genders('le', '', ''),
+      inArticle: BAO.ui.genderOf({ article: 'l’ (m.)', term: 'hôtel', lang: 'fr' })
+    };
+  });
+  check('Die Sprache ergibt sich aus dem Namen des Fachs', rules.guess === 'fr fr es it de en ' && rules.seed === 'fr en', rules.guess + ' / ' + rules.seed);
+  check('„le“ ist französisch maskulin, italienisch feminin', rules.frLe === 'm' && rules.itLe === 'f', rules.frLe + ' ' + rules.itLe);
+  check('„le / la“ behält beide Farben – auch mit dem Hinweis „m./f.“', rules.frBoth === 'm,f', rules.frBoth);
+  check('„l’“ richtet sich nach dem Formhinweis; nennt er beide Genera, bleibt es grau',
+    rules.frElided === 'f' && rules.frElidedBoth === '', rules.frElided + ' ' + rules.frElidedBoth);
+  check('„les“ bekommt nur mit Hinweis eine Farbe', rules.frPlural === 'm' && rules.frPluralBare === '', rules.frPlural + ' ' + rules.frPluralBare);
+  check('Der Formhinweis geht dem Artikel vor: „el agua“ (f.) ist feminin', rules.esAguaHint === 'f', rules.esAguaHint);
+  check('… und auch ohne Hinweis, weil „agua“ als Femininum mit „el“ bekannt ist', rules.esAgua === 'f' && rules.esLibro === 'm', rules.esAgua + ' ' + rules.esLibro);
+  check('Spanische Pluralartikel zeigen ihr Genus (las, los)', rules.esLas === 'f' && rules.esLos === 'm', rules.esLas + ' ' + rules.esLos);
+  check('Italienisch: „un’“ ist feminin, „gli“ maskulin', rules.itUn === 'f' && rules.itGli === 'm', rules.itUn + ' ' + rules.itGli);
+  check('Deutsch: der/die/das – aber „die Eltern“ (Pl.) bleibt ohne Farbe',
+    rules.deDie === 'f' && rules.deDas === 'n' && rules.dePlural === '', rules.deDie + ' ' + rules.deDas + ' „' + rules.dePlural + '“');
+  check('Englisch bleibt ohne Farbe, auch wenn „n.“ (noun) dasteht', rules.enNoun === '', rules.enNoun);
+  check('Niederländisch: „het“ ist neutrum, „de“ bleibt offen', rules.nl === '|n', rules.nl);
+  check('Ohne bekannte Sprache gilt die bisherige gemeinsame Tabelle', rules.unknown === 'm|m', rules.unknown);
+  check('Ein Hinweis direkt hinter dem Artikel zählt: „l’ (m.)“', rules.inArticle === 'm', rules.inArticle);
+
+  // Ein neues Fach: Die Sprache wird beim Tippen erkannt.
+  await page.evaluate(() => {
+    if (BAO.store.getState().settings.simpleMode) BAO.store.commit('Vollständige Ansicht', (draft) => { draft.settings.simpleMode = false; });
+    BAO.app.go('verwaltung');
+  });
+  await page.waitForTimeout(250);
+  await page.click('button:has-text("Neues Fach")');
+  await page.waitForSelector('.modal');
+  const autoBefore = await page.evaluate(() => document.querySelector('.modal select').options[0].textContent);
+  await page.fill('.modal input >> nth=0', 'Spanisch');
+  const autoAfter = await page.evaluate(() => document.querySelector('.modal select').options[0].textContent);
+  check('Der Dialog zeigt, welche Sprache er aus dem Namen erkennt',
+    autoBefore.includes('nicht erkannt') && autoAfter.includes('(Spanisch)'), autoBefore + ' → ' + autoAfter);
+  await page.click('.modal button:text-is("Anlegen")');
+  await page.waitForTimeout(250);
+  const spanish = await page.evaluate(() => {
+    const subject = BAO.store.getState().subjects.filter((s) => s.name === 'Spanisch')[0];
+    return subject ? { id: subject.id, lang: subject.lang, resolved: BAO.lang.ofSubject(subject) } : null;
+  });
+  check('Das Fach ist angelegt; ohne eigene Wahl gilt die erkannte Sprache',
+    !!spanish && spanish.lang === '' && spanish.resolved === 'es', JSON.stringify(spanish));
+
+  // Einträge in drei Sprachen – und wie sie in der Liste aussehen
+  const ids = await page.evaluate((spanishId) => {
+    const out = {};
+    BAO.store.commit('Test: Sprachen', (draft) => {
+      const add = (key, subjectName, lang) => {
+        const subject = BAO.schema.makeSubject({ name: subjectName, short: subjectName.slice(0, 2).toUpperCase(), lang: lang || '' });
+        draft.subjects.push(subject);
+        return subject.id;
+      };
+      out.it = add('it', 'Italienisch');
+      out.de = add('de', 'Deutsch als Zweitsprache');
+      out.es = spanishId;
+      const group = (subjectId, name) => {
+        const g = BAO.schema.makeGroup({ subjectId: subjectId, name: name, grade: 8 });
+        draft.groups.push(g);
+        return g.id;
+      };
+      out.esGroup = group(out.es, '8s');
+      out.itGroup = group(out.it, '8i');
+      out.deGroup = group(out.de, '8d');
+      const lex = (subjectId, groupId, article, term, gram) =>
+        draft.lexemes.push(BAO.schema.makeLexeme({ subjectId: subjectId, groupId: groupId, article: article, term: term, gram: gram || '' }));
+      lex(out.es, out.esGroup, 'el', 'agua', 'f.');
+      lex(out.es, out.esGroup, 'el', 'libro');
+      lex(out.es, out.esGroup, 'las', 'casas');
+      lex(out.it, out.itGroup, 'le', 'ragazze');
+      lex(out.it, out.itGroup, 'il', 'ragazzo');
+      lex(out.de, out.deGroup, 'die', 'Eltern', 'Pl.');
+      lex(out.de, out.deGroup, 'das', 'Praktikum');
+    });
+    return out;
+  }, spanish.id);
+
+  const listed = async (subjectId, groupId) => {
+    await page.evaluate(([s, g]) => { BAO.app.setContext(s, g); BAO.app.go('wortschatz'); }, [subjectId, groupId]);
+    await page.waitForTimeout(300);
+    return page.evaluate(() => {
+      const out = {};
+      document.querySelectorAll('.lex__term').forEach((node) => {
+        const part = node.querySelector('.art__part');
+        if (!part) return;
+        const [r, g, b] = getComputedStyle(part).color.match(/\d+/g).map(Number);
+        const tone = g > r + 20 && g > b + 20 ? 'grün' : (b > r + 40 ? 'blau' : (r > b + 40 ? 'rot' : 'grau'));
+        out[node.textContent.trim().replace(/\s+/g, ' ')] = (part.dataset.gender || '-') + ' ' + tone;
+      });
+      return out;
+    });
+  };
+  const es = await listed(ids.es, ids.esGroup);
+  const esKeys = Object.keys(es);
+  const find = (map, word) => map[Object.keys(map).filter((key) => key.includes(word))[0]] || 'fehlt';
+  check('Spanisch in der Liste: „el agua“ rot, „el libro“ blau, „las casas“ rot',
+    find(es, 'agua') === 'f rot' && find(es, 'libro') === 'm blau' && find(es, 'casas') === 'f rot', JSON.stringify(es) + ' ' + esKeys.length);
+  const it = await listed(ids.it, ids.itGroup);
+  check('Italienisch in der Liste: „le ragazze“ rot, „il ragazzo“ blau',
+    find(it, 'ragazze') === 'f rot' && find(it, 'ragazzo') === 'm blau', JSON.stringify(it));
+  const de = await listed(ids.de, ids.deGroup);
+  check('Deutsch in der Liste: „die Eltern“ (Pl.) grau, „das Praktikum“ grün',
+    find(de, 'Eltern') === '- grau' && find(de, 'Praktikum') === 'n grün', JSON.stringify(de));
+  await page.screenshot({ path: join(shotDir, 'genus-deutsch.png') });
+
+  // Die Sprache lässt sich am Fach ausdrücklich wählen.
+  await page.evaluate(() => BAO.app.go('verwaltung'));
+  await page.waitForTimeout(250);
+  await page.evaluate(() => {
+    const heads = Array.from(document.querySelectorAll('.tree__subjectHead'));
+    const head = heads.filter((node) => node.querySelector('h2').textContent === 'Italienisch')[0];
+    head.querySelector('button[title="Fach bearbeiten"]').click();
+  });
+  await page.waitForSelector('.modal');
+  check('Beim Bearbeiten steht die Auswahl auf „Automatisch“ und nennt die erkannte Sprache',
+    await page.evaluate(() => { const s = document.querySelector('.modal select'); return s.value === '' && s.options[0].textContent.includes('(Italienisch)'); }));
+  await page.selectOption('.modal select', 'fr');
+  await page.click('.modal button:text-is("Übernehmen")');
+  await page.waitForTimeout(250);
+  const forced = await listed(ids.it, ids.itGroup);
+  check('Mit gewählter Sprache „Französisch“ gilt deren Tabelle: „le“ wird blau', find(forced, 'ragazze') === 'm blau', JSON.stringify(forced));
+  await page.evaluate((id) => BAO.store.commit('Test: andere Sprache', (draft) => { BAO.select.subject(draft, id).lang = BAO.lang.OTHER; }), ids.it);
+  const other = await listed(ids.it, ids.itGroup);
+  check('„Andere Sprache“: Artikel bleiben ohne Farbe, solange kein Formhinweis da ist', find(other, 'ragazze') === '- grau', JSON.stringify(other));
+
+  // Die Wahl übersteht Speichern und Neustart.
+  await page.evaluate(() => BAO.store.flush());
+  await restartApp(page);
+  check('Die gewählte Sprache bleibt nach dem Neustart erhalten',
+    await page.evaluate((id) => BAO.select.subject(BAO.store.getState(), id).lang, ids.it) === 'und');
+
+  // Auf der Tafel gelten dieselben Farben.
+  const onBoard = await page.evaluate(async ([subjectId, groupId]) => {
+    BAO.app.setContext(subjectId, groupId);
+    let boardId = '';
+    BAO.store.commit('Test: Tafel', (draft) => {
+      const board = BAO.schema.makeBoard({ subjectId: subjectId, groupId: groupId, title: 'Agua' });
+      draft.lexemes.filter((l) => l.groupId === groupId).forEach((l, i) => {
+        board.items.push({ id: 'bit_' + i, kind: 'lex', refId: l.id, x: 0.2 + i * 0.25, y: 0.4, scale: 1 });
+      });
+      draft.boards.push(board);
+      boardId = board.id;
+    });
+    BAO.app.go('tafel/' + boardId);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const out = {};
+    document.querySelectorAll('.stage-frame .bcard__text').forEach((node) => {
+      const part = node.querySelector('.art__part');
+      out[node.textContent.trim()] = part ? (part.dataset.gender || '-') : 'ohne Artikel';
+    });
+    return out;
+  }, [ids.es, ids.esGroup]);
+  check('Auf der Tafel: „el agua“ feminin, „el libro“ maskulin',
+    find(onBoard, 'agua') === 'f' && find(onBoard, 'libro') === 'm', JSON.stringify(onBoard));
+
+  check('keine Fehler bei den Genusfarben', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
 /* ==========================================================================
    Der große Durchlauf: Abschnitte 1 bis 14b bauen aufeinander auf und teilen
    sich einen Bestand – so, wie eine Lehrkraft die App nach und nach füllt.
@@ -3522,6 +3700,7 @@ const PARTS = [
   ['14g', checkTwoWindows],
   ['14h', checkFullscreenLayers],
   ['14i', checkSmallFixes],
+  ['14j', checkGenderByLanguage],
   ['15', checkPortable]
 ];
 

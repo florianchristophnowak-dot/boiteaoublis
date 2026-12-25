@@ -136,48 +136,40 @@
      grün – die aus dem Unterricht vertraute Konvention der/die/das. Die Farbe
      ist die einzige Bedeutung, die sie trägt.
 
-     Erkannt wird das Genus zuerst am Artikel selbst, sonst am Formhinweis
-     ("m.", "f.", "n."). Steht dort nichts, bleibt der Artikel neutral grau –
-     lieber keine Farbe als eine falsche. */
+     Welcher Artikel welches Genus zeigt, hängt von der Sprache des Fachs ab
+     (core/lang.js): „le“ ist französisch maskulin, italienisch feminin. Der
+     Formhinweis ("m.", "f.", "n.") hat das letzte Wort – so wird „el agua“
+     mit „f.“ rot. Gibt es keinen Anhaltspunkt, bleibt der Artikel neutral
+     grau – lieber keine Farbe als eine falsche. */
 
-  var ARTICLE_GENDER = {
-    // romanische Sprachen
-    le: 'm', la: 'f', un: 'm', une: 'f',
-    el: 'm', lo: 'm', il: 'm', uno: 'm', una: 'f',
-    // Deutsch
-    der: 'm', die: 'f', das: 'n', eine: 'f'
-    // Bewusst nicht aufgeführt: les, des, los, las, l', the, ein …
-    // Sie sind mehrdeutig und richten sich nach dem Formhinweis.
-  };
-
-  /** Genus aus einem Formhinweis wie "m.", "f. pl." oder "neutrum". */
-  function genderFromGram(gram) {
-    if (!gram) return '';
-    var text = ' ' + util.fold(gram).replace(/[.,;:()\[\]/]/g, ' ') + ' ';
-    if (/ (f|fem|feminin|feminine|weiblich) /.test(text)) return 'f';
-    if (/ (n|neutr|neutrum|neutral|sachlich) /.test(text)) return 'n';
-    if (/ (m|masc|mask|maskulin|masculine|mannlich) /.test(text)) return 'm';
-    return '';
+  /**
+   * Sprache eines Eintrags: die seines Fachs. Ein Eintrag ohne Fach (etwa in
+   * einer Vorschau) darf sie auch selbst mitbringen.
+   */
+  function langOf(item) {
+    if (!item) return '';
+    if (typeof item.lang === 'string') return item.lang;
+    if (!item.subjectId || !BAO.store || !BAO.store.getState) return '';
+    var state = BAO.store.getState();
+    var subject = state ? BAO.select.subject(state, item.subjectId) : null;
+    return BAO.lang.ofSubject(subject);
   }
 
-  function genderOfToken(token) {
-    var key = util.fold(token).replace(/[\u2019']/g, '').replace(/[^a-z]/g, '');
-    return ARTICLE_GENDER[key] || '';
+  function articleTokens(article) {
+    return String(article).split(/[\s/]+/).filter(Boolean);
   }
 
-  /** Genus eines Eintrags, soweit eindeutig bestimmbar. */
+  /* Der Hinweis auf das Genus steht im Feld „Formhinweis“ – oder, wie es das
+     Feld „Artikel / Genus“ anbietet, gleich hinter dem Artikel: „l’ (m.)“. */
+  function genderHint(lex, article) {
+    return [lex.gram, article].filter(Boolean).join(' ');
+  }
+
+  /** Genus eines Eintrags, soweit eindeutig bestimmbar ('mf' bei „le / la“). */
   function genderOf(lex) {
     if (!lex) return '';
     var article = displayArticle(lex);
-    var found = {};
-    String(article).split(/[\s/]+/).forEach(function (token) {
-      var gender = genderOfToken(token);
-      if (gender) found[gender] = true;
-    });
-    var list = Object.keys(found);
-    if (list.length === 1) return list[0];
-    if (list.length > 1) return 'mf';
-    return genderFromGram(lex.gram);
+    return BAO.lang.genderOf(articleTokens(article), genderHint(lex, article), langOf(lex), lex.term);
   }
 
   /**
@@ -188,7 +180,8 @@
     doc = doc || document;
     var article = displayArticle(lex);
     if (!article) return null;
-    var fallback = genderFromGram(lex.gram);
+    var genders = BAO.lang.articleGenders(articleTokens(article), genderHint(lex, article), langOf(lex), lex.term);
+    var index = 0;
 
     var wrap = doc.createElement('span');
     wrap.className = 'art';
@@ -198,7 +191,7 @@
         wrap.appendChild(doc.createTextNode(token));
         return;
       }
-      var gender = genderOfToken(token) || fallback;
+      var gender = genders[index++] || '';
       var part = doc.createElement('span');
       part.className = 'art__part';
       if (gender) part.dataset.gender = gender;
@@ -472,7 +465,8 @@
     displayArticle: displayArticle,
     articleNode: articleNode,
     genderOf: genderOf,
-    genderFromGram: genderFromGram,
+    genderFromGram: BAO.lang.genderFromGram,
+    langOf: langOf,
     gapText: gapText,
     plainStarterText: plainStarterText,
     GAP_MATCH: GAP_MATCH,

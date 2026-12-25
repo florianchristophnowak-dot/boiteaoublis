@@ -29,6 +29,24 @@
     var fieldName = ui.textField({ label: 'Fach oder Fremdsprache', value: data.name, placeholder: 'z. B. Spanisch' });
     var fieldShort = ui.textField({ label: 'Kürzel', value: data.short, placeholder: 'ES' });
 
+    // Die Sprache bestimmt die Artikelfarben und sagt Vorleseprogrammen, wie
+    // die Einträge klingen. Meist verrät sie schon der Name des Fachs.
+    function autoLabel() {
+      var guessed = BAO.lang.labelOf(BAO.lang.guess(fieldName.input.value));
+      return 'Automatisch nach dem Namen' + (guessed ? ' (' + guessed + ')' : ' (nicht erkannt)');
+    }
+    var fieldLang = ui.selectField({
+      label: 'Sprache der Einträge', value: data.lang || '',
+      options: [{ value: '', label: autoLabel() }]
+        .concat(BAO.lang.LANGUAGES.map(function (l) { return { value: l.code, label: l.label }; }))
+        .concat([{ value: BAO.lang.OTHER, label: 'Andere Sprache oder kein Sprachfach' }])
+    });
+    var langSelect = util.$('select', fieldLang);
+    fieldLang.appendChild(h('span.hint', {
+      text: 'Bestimmt die Artikelfarben (le, la · el, la · der, die, das) und die Aussprache durch Vorleseprogramme.'
+    }));
+    fieldName.input.addEventListener('input', function () { langSelect.options[0].textContent = autoLabel(); });
+
     var chosen = { color: data.color, soft: data.colorSoft };
     var swatches = h('div.row');
     PALETTE.forEach(function (entry) {
@@ -53,6 +71,7 @@
       width: '520px',
       initialFocus: 'input',
       body: h('div.stack', {}, h('div.grid2', {}, fieldName, fieldShort),
+        fieldLang,
         h('div.field', {}, h('label', { text: 'Farbe' }), swatches)),
       actions: [
         { label: 'Abbrechen', value: null, kind: 'ghost' },
@@ -64,6 +83,7 @@
             var values = {
               name: name,
               short: (fieldShort.input.value.trim() || name.slice(0, 2)).toUpperCase().slice(0, 3),
+              lang: langSelect.value,
               color: chosen.color, colorSoft: chosen.soft
             };
             BAO.store.commit(isNew ? 'Fach angelegt' : 'Fach bearbeitet', function (draft) {

@@ -107,6 +107,7 @@
       id: util.uid('sub'),
       name: 'Neues Fach',
       short: 'NEU',
+      lang: '',                  // Sprache der Einträge; leer = aus dem Namen erkannt (core/lang.js)
       color: '#1f4f6b',
       colorSoft: '#e3edf3',
       order: 0,

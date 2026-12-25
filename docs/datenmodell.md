@@ -73,6 +73,7 @@ Fachweite Satzanfänge (ohne `groupId`) gelten ohnehin für alle Lerngruppen und
 |---|---|
 | `id`, `name` | z. B. `sub_fr`, „Französisch“ |
 | `short` | Kürzel für die Kopfzeile („FR“) |
+| `lang` | Sprache der Einträge als Kürzel (`fr`, `es`, `it`, `de` …). Leer = am Namen des Fachs erkannt, `und` = bewusst keine der Liste. Bestimmt die Artikelfarben und das `lang`-Attribut; ausgewertet von `BAO.lang.ofSubject` (`core/lang.js`). |
 | `color`, `colorSoft` | Fachfarbe, konsistent in der ganzen Oberfläche |
 | `order` | Reihenfolge in der Auswahl |
 
@@ -336,7 +337,7 @@ eingebauter Zeichentastatur. `BAO.ipa.LAYOUTS` enthält die Register; jede Taste
   show: '◌̃' }` zeigt ein Kombinationszeichen auf dem gepunkteten Kreis).
 
 Ein weiteres Register braucht nur einen zusätzlichen Eintrag in `LAYOUTS`. `layoutForSubject` wählt das
-Register anhand des Fachnamens vor.
+Register anhand der Sprache des Fachs vor.
 
 ## Verwendungen (kommunikative Funktionen)
 
