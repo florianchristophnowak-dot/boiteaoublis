@@ -2285,6 +2285,368 @@ async function checkPalm(browser) {
 }
 
 /* ==========================================================================
+   14o. Whiteboard auf dem Beamer
+   Das Beamerfenster zeigt die Fläche des Whiteboards: denselben Ausschnitt,
+   dieselbe Tinte, den Strich, der gerade entsteht – und nichts von dem, was
+   nur der Lehrkraft gehört (Werkzeuge, Auswahl, Radierkreis).
+   ========================================================================== */
+async function checkWhiteboardBeam(browser) {
+  section('14o. Whiteboard auf dem Beamer: Die Klasse sieht die Tinte, nicht die Werkzeuge');
+  const { context, page, errors, watch } = await openOwnApp(browser);
+
+  // Eine eigene Fläche mit bekannter Handschrift: drei Striche um den Ursprung.
+  const wbId = await page.evaluate(() => {
+    BAO.app.setContext('sub_fr', 'grp_fr9b');
+    let id = '';
+    BAO.store.commit('Test: Whiteboard für den Beamer', (draft) => {
+      const board = BAO.schema.makeWhiteboard({ subjectId: 'sub_fr', groupId: 'grp_fr9b', title: 'Beamerprobe' });
+      [[-260, -120], [-40, 60], [180, -30]].forEach(([x, y]) => {
+        const points = [];
+        for (let k = 0; k <= 30; k++) points.push(x + k * 4, y + Math.round(Math.sin(k / 4) * 18 * 10) / 10, 0.6);
+        board.strokes.push(BAO.schema.makeStroke({ tool: 'pen', nib: 'fountain', color: 'ink', width: 3, points }));
+      });
+      draft.whiteboards.push(board);
+      id = board.id;
+    }, { undoable: false });
+    BAO.app.go('whiteboard/' + id);
+    return id;
+  });
+  await page.waitForSelector('.wb-ink');
+  await page.waitForTimeout(300);
+
+  const beamState = () => page.evaluate(() => BAO.whiteboardBeam.getState());
+  const button = () => page.evaluate(() => {
+    const node = document.querySelector('[data-action="beamer"]');
+    return node ? { label: node.textContent.trim(), pressed: node.dataset.on } : null;
+  });
+  /* Wo die Tinte auf einer Leinwand liegt – als Anteil an Breite und Höhe, damit sich
+     Laptop und Beamer trotz verschiedener Größe vergleichen lassen. */
+  const inkOf = (target, selector) => target.evaluate((sel) => {
+    const canvas = document.querySelector(sel);
+    if (!canvas) return null;
+    const { width, height } = canvas;
+    const data = canvas.getContext('2d').getImageData(0, 0, width, height).data;
+    let dark = 0, any = 0, x0 = width, y0 = height, x1 = -1, y1 = -1;
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4;
+        if (data[i + 3] > 0) any++;
+        if (data[i + 3] > 200 && data[i] + data[i + 1] + data[i + 2] < 300) {
+          dark++;
+          if (x < x0) x0 = x;
+          if (x > x1) x1 = x;
+          if (y < y0) y0 = y;
+          if (y > y1) y1 = y;
+        }
+      }
+    }
+    const share = (value, total) => Math.round(value / total * 1000) / 1000;
+    return {
+      dark, any, ratio: Math.round(width / height * 1000) / 1000,
+      box: dark ? [share(x0, width), share(y0, height), share(x1, width), share(y1, height)] : null
+    };
+  }, selector);
+  const sameBox = (a, b, slack) => !!(a && b && a.box && b.box && a.box.every((v, i) => Math.abs(v - b.box[i]) <= slack));
+  const layerOf = (target) => target.evaluate(() => {
+    const root = document.querySelector('.wb-beam');
+    if (!root) return { layer: false };
+    const sheet = root.querySelector('.wb-beam__sheet').getBoundingClientRect();
+    return {
+      layer: true,
+      canvases: root.querySelectorAll('canvas').length,
+      controls: document.querySelectorAll('button, input, select, .wb-tools, .wb-options, .wb-zoom, .wb-hint').length,
+      sheet: [Math.round(sheet.left), Math.round(sheet.top), Math.round(sheet.width), Math.round(sheet.height)],
+      inside: sheet.left >= -1 && sheet.top >= -1 && sheet.right <= innerWidth + 1 && sheet.bottom <= innerHeight + 1,
+      fills: Math.abs(sheet.width - innerWidth) <= 1 || Math.abs(sheet.height - innerHeight) <= 1,
+      hint: (document.querySelector('.stage__hint') || {}).textContent || '',
+      ready: (document.querySelector('.stage__empty') || {}).textContent || ''
+    };
+  });
+
+  const before = await button();
+  check('Die Ansicht des Whiteboards hat einen Knopf „Beamerfenster“',
+    !!before && before.label === 'Beamerfenster' && before.pressed === 'false', JSON.stringify(before));
+
+  let [beamer] = await Promise.all([
+    context.waitForEvent('page').catch(() => null),
+    page.click('[data-action="beamer"]')
+  ]);
+  if (!beamer) {
+    check('Beamerfenster für das Whiteboard konnte geöffnet werden', false, 'kein zweites Fenster erhalten');
+    await context.close();
+    return;
+  }
+  watch(beamer);
+  await beamer.waitForTimeout(400);
+  const opened = await button();
+  let state = await beamState();
+  check('Der Knopf öffnet ein zweites Fenster und heißt danach „Fenster schließen“',
+    opened.label === 'Fenster schließen' && opened.pressed === 'true' && state.active && state.whiteboardId === wbId && state.live,
+    JSON.stringify([opened, state]));
+
+  let shown = await layerOf(beamer);
+  let far = await inkOf(beamer, '.wb-beam__ink');
+  let near = await inkOf(page, '.wb-ink');
+  check('Das Beamerfenster zeigt die Tinte – ohne Werkzeuge, Knöpfe und Leisten',
+    shown.layer && shown.canvases === 2 && shown.controls === 0 && far.dark > 200, JSON.stringify([shown, far]));
+  check('Die Fläche füllt das Fenster, so weit ihr Seitenverhältnis es zulässt',
+    shown.inside && shown.fills && Math.abs(far.ratio - near.ratio) < 0.01, JSON.stringify([shown, far.ratio, near.ratio]));
+  check('Laptop und Beamer zeigen denselben Ausschnitt', sameBox(far, near, 0.006), JSON.stringify([far.box, near.box]));
+  await beamer.screenshot({ path: join(shotDir, 'whiteboard-beamer.png') });
+
+  // --- Schreiben ---
+  const box = await page.locator('.wb-ink').boundingBox();
+  const cx = box.x + box.width / 2, cy = box.y + box.height / 2;
+  const countOf = () => page.evaluate(() => BAO.views.whiteboard.controller().strokeCount());
+  await page.evaluate(() => BAO.views.whiteboard.controller().setTool('pen'));
+  await page.mouse.move(cx - 150, cy + 150);
+  await page.mouse.down();
+  for (let i = 1; i <= 16; i++) await page.mouse.move(cx - 150 + i * 18, cy + 150 + Math.sin(i / 2) * 25);
+  await page.waitForTimeout(150);
+  const whileFar = await inkOf(beamer, '.wb-beam__live');
+  const whileNear = await inkOf(page, '.wb-live');
+  const inkWhile = await inkOf(beamer, '.wb-beam__ink');
+  check('Der Strich erscheint im Beamerfenster, während er entsteht',
+    whileFar.dark > 100 && whileNear.dark > 100 && inkWhile.dark === far.dark && sameBox(whileFar, whileNear, 0.006),
+    JSON.stringify([whileFar, whileNear.box, inkWhile.dark, far.dark]));
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  const afterLive = await inkOf(beamer, '.wb-beam__live');
+  let farNow = await inkOf(beamer, '.wb-beam__ink');
+  let nearNow = await inkOf(page, '.wb-ink');
+  check('Nach dem Absetzen steht der Strich auf der Tinte, darüber ist nichts mehr',
+    afterLive.any === 0 && farNow.dark > far.dark + 100 && (await countOf()) === 4 && sameBox(farNow, nearNow, 0.006),
+    JSON.stringify([afterLive.any, farNow, nearNow.box]));
+
+  // --- Was der Lehrkraft gehört ---
+  await page.evaluate(() => BAO.views.whiteboard.controller().setTool('lasso'));
+  await page.mouse.move(cx - 300, cy - 170);
+  await page.mouse.down();
+  for (const [x, y] of [[cx - 110, cy - 170], [cx - 110, cy - 70], [cx - 300, cy - 70], [cx - 300, cy - 165]]) await page.mouse.move(x, y, { steps: 4 });
+  await page.waitForTimeout(120);
+  const lassoFar = await inkOf(beamer, '.wb-beam__live');
+  const lassoNear = await inkOf(page, '.wb-live');
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const picked = await page.evaluate(() => BAO.views.whiteboard.controller().getSelection().length);
+  const markFar = await inkOf(beamer, '.wb-beam__live');
+  const markNear = await inkOf(page, '.wb-live');
+  check('Lasso und Auswahl bleiben auf dem Laptop',
+    picked === 1 && lassoNear.any > 0 && lassoFar.any === 0 && markNear.any > 0 && markFar.any === 0,
+    JSON.stringify({ picked, lassoNear: lassoNear.any, lassoFar: lassoFar.any, markNear: markNear.any, markFar: markFar.any }));
+
+  // Die Auswahl verschieben: Auf dem Beamer wandert die Tinte mit, der Rahmen nicht.
+  await page.mouse.move(cx - 200, cy - 118);
+  await page.mouse.down();
+  await page.mouse.move(cx - 200, cy - 60, { steps: 5 });
+  await page.waitForTimeout(150);
+  const movingFar = await inkOf(beamer, '.wb-beam__live');
+  const movingInk = await inkOf(beamer, '.wb-beam__ink');
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  farNow = await inkOf(beamer, '.wb-beam__ink');
+  nearNow = await inkOf(page, '.wb-ink');
+  const restFar = await inkOf(beamer, '.wb-beam__live');
+  check('Wird eine Auswahl verschoben, wandert ihre Tinte auf dem Beamer mit',
+    movingFar.dark > 100 && movingInk.dark < farNow.dark - 100 && restFar.any === 0 && sameBox(farNow, nearNow, 0.006),
+    JSON.stringify([movingFar.dark, movingInk.dark, farNow.dark, restFar.any, farNow.box, nearNow.box]));
+  await page.evaluate(() => BAO.views.whiteboard.controller().clearSelection());
+
+  await page.evaluate(() => BAO.views.whiteboard.controller().setTool('eraser'));
+  await page.mouse.move(cx + 300, cy + 200);
+  await page.mouse.move(cx + 310, cy + 205);
+  await page.waitForTimeout(150);
+  const circleNear = await inkOf(page, '.wb-live');
+  const circleFar = await inkOf(beamer, '.wb-beam__live');
+  check('Der Radierkreis bleibt auf dem Laptop', circleNear.any > 0 && circleFar.any === 0,
+    JSON.stringify([circleNear.any, circleFar.any]));
+
+  // --- Radieren und Rückgängig ---
+  const fullInk = farNow.dark;
+  await page.mouse.move(cx + 240, cy - 80);
+  await page.mouse.down();
+  await page.mouse.move(cx + 240, cy + 10, { steps: 6 });
+  await page.waitForTimeout(120);
+  const erasingFar = await inkOf(beamer, '.wb-beam__ink');
+  await page.mouse.up();
+  await page.waitForTimeout(250);
+  const erasedCount = await countOf();
+  const erasedFar = await inkOf(beamer, '.wb-beam__ink');
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(300);
+  const undoneFar = await inkOf(beamer, '.wb-beam__ink');
+  check('Radieren ist auf dem Beamer sofort zu sehen, Rückgängig ebenso',
+    erasedCount === 3 && erasingFar.dark < fullInk - 100 && erasedFar.dark === erasingFar.dark && undoneFar.dark === fullInk
+      && (await countOf()) === 4,
+    JSON.stringify({ erasedCount, fullInk, erasing: erasingFar.dark, erased: erasedFar.dark, undone: undoneFar.dark }));
+
+  // --- Ausschnitt ---
+  await page.evaluate(() => BAO.views.whiteboard.controller().setTool('hand'));
+  await page.mouse.move(cx, cy);
+  await page.mouse.down();
+  await page.mouse.move(cx + 140, cy - 60, { steps: 6 });
+  await page.mouse.up();
+  await page.evaluate(() => BAO.views.whiteboard.controller().zoomIn());
+  await page.waitForTimeout(450);
+  const movedFar = await inkOf(beamer, '.wb-beam__ink');
+  const movedNear = await inkOf(page, '.wb-ink');
+  check('Verschieben und Zoomen gelten auch im Beamerfenster',
+    sameBox(movedFar, movedNear, 0.006) && !sameBox(movedFar, farNow, 0.02), JSON.stringify([movedFar.box, movedNear.box, farNow.box]));
+
+  await beamer.setViewportSize({ width: 820, height: 900 });
+  await beamer.waitForTimeout(350);
+  shown = await layerOf(beamer);
+  const tallFar = await inkOf(beamer, '.wb-beam__ink');
+  check('Ändert das Beamerfenster seine Größe, passt sich die Fläche ein und zeigt weiter denselben Ausschnitt',
+    shown.inside && shown.fills && Math.abs(tallFar.ratio - movedNear.ratio) < 0.01 && sameBox(tallFar, movedNear, 0.008),
+    JSON.stringify([shown, tallFar, movedNear.box]));
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.waitForTimeout(450);
+  shown = await layerOf(beamer);
+  const narrowFar = await inkOf(beamer, '.wb-beam__ink');
+  const narrowNear = await inkOf(page, '.wb-ink');
+  check('Ändert die Fläche auf dem Laptop ihre Form, folgt das Beamerfenster',
+    shown.inside && shown.fills && Math.abs(narrowFar.ratio - narrowNear.ratio) < 0.01 && sameBox(narrowFar, narrowNear, 0.008),
+    JSON.stringify([shown, narrowFar, narrowNear]));
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await beamer.setViewportSize({ width: 1280, height: 760 });
+  await page.waitForTimeout(400);
+
+  // --- Tastatur im Beamerfenster ---
+  await beamer.evaluate(() => {
+    window.__fullscreen = 0;
+    document.documentElement.requestFullscreen = () => { window.__fullscreen++; return Promise.resolve(); };
+  });
+  await beamer.bringToFront();
+  await beamer.keyboard.press('f');
+  await beamer.keyboard.press('Alt+f');
+  await beamer.waitForTimeout(100);
+  shown = await layerOf(beamer);
+  check('Im Beamerfenster schalten F und Alt + F das Vollbild; die Kurzhilfe nennt es',
+    (await beamer.evaluate(() => window.__fullscreen)) === 2 && shown.hint.includes('Vollbild'), shown.hint);
+  await page.bringToFront();
+
+  // --- Die Ansicht verlassen ---
+  const leftWith = await inkOf(beamer, '.wb-beam__ink');
+  await page.evaluate(() => BAO.app.go('wortschatz'));
+  await page.waitForTimeout(350);
+  state = await beamState();
+  const frozen = await inkOf(beamer, '.wb-beam__ink');
+  check('Wer die Ansicht verlässt, lässt das Bild auf dem Beamer stehen',
+    state.active && !state.live && frozen.dark === leftWith.dark && sameBox(frozen, leftWith, 0.002),
+    JSON.stringify([state, frozen, leftWith]));
+  await page.evaluate((id) => BAO.whiteboard.clearStrokes(id), wbId);
+  await page.waitForTimeout(250);
+  const cleared = await inkOf(beamer, '.wb-beam__ink');
+  await page.evaluate(() => BAO.store.undo());
+  await page.waitForTimeout(250);
+  const restored = await inkOf(beamer, '.wb-beam__ink');
+  check('Das stehende Bild folgt dem Bestand', cleared.dark === 0 && restored.dark === frozen.dark,
+    JSON.stringify([cleared.dark, restored.dark, frozen.dark]));
+
+  // --- Es gibt nur eine Leinwand ---
+  const ids = await page.evaluate(() => {
+    const stock = BAO.store.getState();
+    return { board: stock.boards.filter((b) => b.groupId === 'grp_fr9b')[0].id, bank: stock.banks.filter((b) => b.groupId === 'grp_fr9b')[0].id };
+  });
+  await page.evaluate((id) => BAO.app.go('tafel/' + id), ids.board);
+  await page.waitForTimeout(400);
+  state = await beamState();
+  shown = await layerOf(beamer);
+  const cards = await beamer.evaluate(() => document.querySelectorAll('.bcard').length);
+  check('Eine Tafel übernimmt die Leinwand: Das Beamerfenster zeigt jetzt sie',
+    !state.active && !shown.layer && cards > 0 && (await page.evaluate(() => BAO.board.isActive())), JSON.stringify([state, shown, cards]));
+  await page.evaluate((id) => BAO.app.go('whiteboard/' + id), wbId);
+  await page.waitForSelector('.wb-ink');
+  await page.waitForTimeout(400);
+  state = await beamState();
+  shown = await layerOf(beamer);
+  check('Zurück im Whiteboard nimmt es die Leinwand wieder; die Tafel gibt sie ab',
+    state.active && state.live && shown.layer && !(await page.evaluate(() => BAO.board.isActive()))
+      && (await inkOf(beamer, '.wb-beam__ink')).dark > 200, JSON.stringify([state, shown]));
+  await page.evaluate((id) => { BAO.session.start(id); }, ids.bank);
+  await page.waitForTimeout(300);
+  state = await beamState();
+  shown = await layerOf(beamer);
+  const items = await beamer.evaluate(() => document.querySelectorAll('.pitem').length);
+  check('Eine Wortbank übernimmt die Leinwand ebenso',
+    !state.active && !shown.layer && items > 0, JSON.stringify([state, shown, items]));
+  await page.evaluate(() => BAO.app.go('wortschatz'));
+  await page.waitForTimeout(200);
+  await page.evaluate((id) => BAO.app.go('whiteboard/' + id), wbId);
+  await page.waitForSelector('.wb-ink');
+  await page.waitForTimeout(400);
+  state = await beamState();
+  check('Das Whiteboard löst die Wortbank wieder ab',
+    state.active && !(await page.evaluate(() => BAO.session.getState().active)) && (await layerOf(beamer)).layer, JSON.stringify(state));
+
+  // --- Strg + B ---
+  await page.locator('.wb-ink').hover();
+  await page.keyboard.press('Control+b');
+  await page.waitForTimeout(350);
+  const closed = await button();
+  state = await beamState();
+  check('Strg + B schließt das Beamerfenster',
+    beamer.isClosed() && !state.active && closed.label === 'Beamerfenster' && closed.pressed === 'false'
+      && !(await page.evaluate(() => BAO.output.isWindowOpen())), JSON.stringify([closed, state]));
+  [beamer] = await Promise.all([
+    context.waitForEvent('page').catch(() => null),
+    page.keyboard.press('Control+b')
+  ]);
+  if (beamer) {
+    watch(beamer);
+    await beamer.waitForTimeout(400);
+    state = await beamState();
+    shown = await layerOf(beamer);
+    check('Strg + B öffnet es wieder – mit der Fläche, nicht mit einer leeren Bühne',
+      state.active && shown.layer && (await inkOf(beamer, '.wb-beam__ink')).dark > 200
+        && !(await page.evaluate(() => BAO.output.isOverlayOpen())), JSON.stringify([state, shown]));
+
+    // Das gezeigte Whiteboard verschwindet: Das Fenster räumt auf.
+    await page.evaluate((id) => {
+      BAO.store.commit('Test: Whiteboard gelöscht', (draft) => {
+        draft.whiteboards = draft.whiteboards.filter((w) => w.id !== id);
+      });
+    }, wbId);
+    await page.waitForTimeout(400);
+    state = await beamState();
+    shown = await layerOf(beamer);
+    check('Wird das gezeigte Whiteboard gelöscht, zeigt das Beamerfenster wieder die leere Bühne',
+      !state.active && !shown.layer
+        && (await beamer.evaluate(() => (document.querySelector('.stage__empty') || {}).textContent || '')).startsWith('Bereit'),
+      JSON.stringify([state, shown]));
+    await page.evaluate(() => BAO.store.undo());
+    await page.waitForTimeout(200);
+    await page.evaluate(() => BAO.output.closeWindow());
+    await page.waitForTimeout(200);
+  } else {
+    check('Strg + B öffnet das Beamerfenster wieder', false, 'kein zweites Fenster erhalten');
+  }
+
+  // --- Der Browser blockiert das Fenster ---
+  await page.evaluate((id) => BAO.app.go('whiteboard/' + id), wbId);
+  await page.waitForSelector('.wb-ink');
+  await page.waitForTimeout(300);
+  await page.evaluate(() => { window.open = () => null; });
+  await page.click('[data-action="beamer"]');
+  await page.waitForTimeout(250);
+  const blocked = await page.evaluate(() => ({
+    toast: Array.from(document.querySelectorAll('.toast')).map((node) => node.textContent).join(' | '),
+    overlay: BAO.output.isOverlayOpen(), open: BAO.output.isWindowOpen(), active: BAO.whiteboardBeam.isActive()
+  }));
+  check('Blockiert der Browser das Fenster, sagt die App das; die Bühne legt sich nicht über die Fläche',
+    blocked.toast.includes('blockiert') && !blocked.overlay && !blocked.open && !blocked.active, JSON.stringify(blocked));
+  await page.locator('.wb-ink').hover();
+  await page.keyboard.press('Control+b');
+  await page.waitForTimeout(250);
+  check('Dasselbe gilt für Strg + B',
+    await page.evaluate(() => !BAO.output.isOverlayOpen() && !BAO.output.isWindowOpen() && !!document.querySelector('.wb-ink')));
+
+  check('14o: keine Fehler, weder im Laptop- noch im Beamerfenster', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
+/* ==========================================================================
    Der große Durchlauf: Abschnitte 1 bis 14b bauen aufeinander auf und teilen
    sich einen Bestand – so, wie eine Lehrkraft die App nach und nach füllt.
    ========================================================================== */
@@ -4831,6 +5193,29 @@ async function checkPortable(browser) {
     await distPage.evaluate(() => BAO.views.whiteboard.controller().strokeCount()) === distBefore + 1);
   await distPage.screenshot({ path: join(shotDir, 'whiteboard-einzeldatei.png') });
 
+
+  const [distBeamer] = await Promise.all([
+    portable.waitForEvent('page').catch(() => null),
+    distPage.click('[data-action="beamer"]')
+  ]);
+  if (distBeamer) {
+    distBeamer.on('pageerror', (error) => distErrors.push('pageerror (Beamerfenster): ' + error.message));
+    await distBeamer.waitForTimeout(400);
+    const distBeam = await distBeamer.evaluate(() => {
+      const canvas = document.querySelector('.wb-beam__ink');
+      if (!canvas) return { layer: false, dark: 0 };
+      const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      let dark = 0;
+      for (let i = 0; i < data.length; i += 4) if (data[i + 3] > 200 && data[i] + data[i + 1] + data[i + 2] < 300) dark++;
+      return { layer: true, dark, controls: document.querySelectorAll('button, .wb-tools').length };
+    });
+    check('Whiteboard: Das Beamerfenster zeigt die Tinte auch aus der Einzeldatei',
+      distBeam.layer && distBeam.dark > 200 && distBeam.controls === 0, JSON.stringify(distBeam));
+    await distPage.evaluate(() => BAO.output.closeWindow());
+  } else {
+    check('Whiteboard: Beamerfenster aus der Einzeldatei geöffnet', false, 'kein zweites Fenster erhalten');
+  }
+
   check('keine Fehler in der Einzeldatei', distErrors.length === 0, distErrors.slice(0, 3).join(' | '));
   await portable.close();
 }
@@ -4855,6 +5240,7 @@ const PARTS = [
   ['14l', checkAccessibility],
   ['14m', checkAutoBackup],
   ['14n', checkPalm],
+  ['14o', checkWhiteboardBeam],
   ['15', checkPortable]
 ];
 

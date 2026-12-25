@@ -73,7 +73,7 @@ a { color: var(--brand); }
 .btn--icon.btn--sm { width: 30px; }
 .btn--wide { width: 100%; }
 /* Die Maße für die Bedienung mit dem Finger stehen in touch.css. */
-.btn[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
+.btn[aria-pressed="true"], .btn[data-on="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
 
 /* Symbole sind gezeichnet, keine Schriftzeichen: Sie sehen auf jedem Gerät gleich aus. */
 .ico { flex: none; display: block; }

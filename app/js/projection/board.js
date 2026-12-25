@@ -816,6 +816,7 @@
     if (!board) return null;
 
     if (BAO.session && BAO.session.getState().active) BAO.session.stop();
+    if (BAO.whiteboardBeam && BAO.whiteboardBeam.isActive()) BAO.whiteboardBeam.stop();
     output.setHint(BOARD_HINT);
 
     state.active = true;

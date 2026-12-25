@@ -25,9 +25,27 @@
 
   function teardown() {
     if (!active) return;
+    // Das Beamerbild bleibt stehen, wenn die Ansicht geht (whiteboard/beam.js).
+    BAO.whiteboardBeam.leave(active.ctrl);
     active.ctrl.destroy();
     active = null;
   }
+
+  /* --- Beamerfenster ------------------------------------------------------------- */
+
+  /** Öffnet oder schließt das Beamerfenster. Offen zeigt es die Fläche – ohne Werkzeuge. */
+  function toggleBeamer() {
+    if (BAO.output.isWindowOpen()) { BAO.output.closeWindow(); return true; }
+    if (BAO.output.openWindow().ok) return true;
+    BAO.toast.error('Der Browser hat das zweite Fenster blockiert. Bitte Pop-ups für diese Seite erlauben – '
+      + 'oder das Vollbild verwenden.');
+    return false;
+  }
+
+  // Der Knopf sagt, ob das Fenster offen ist: Öffnet oder schließt es sich, baut sich die Kopfzeile neu auf.
+  BAO.whiteboardBeam.subscribe(function () {
+    if (active && BAO.app && BAO.app.currentRoute().path === 'whiteboard') BAO.app.scheduleRender();
+  });
 
   /** Vom Anwendungsrahmen aufgerufen, wenn eine andere Ansicht folgt. */
   function unmount() { teardown(); }
@@ -407,6 +425,7 @@
     var refs = active ? active.refs : {};
     refs.count = h('span', { text: countLabel((board.strokes || []).length) });
 
+    var beaming = BAO.output.isWindowOpen();
     var backgroundSelect = ui.selectField({
       ariaLabel: 'Hintergrund', value: board.background,
       options: schema.WHITEBOARD_BACKGROUNDS.map(function (b) { return { value: b.id, label: b.label }; }),
@@ -450,6 +469,14 @@
           }
         }, ui.icon('download', 15)),
         h('button.btn.btn--sm', {
+          // Die Beschriftung sagt, was der Klick tut; die Hervorhebung zeigt, dass die Klasse mitsieht.
+          type: 'button', dataset: { action: 'beamer', on: beaming ? 'true' : 'false' },
+          title: beaming
+            ? 'Beamerfenster schließen (Strg + B)'
+            : 'Eigenes Fenster für den Beamer: Die Klasse sieht die Fläche ohne Werkzeuge (Strg + B)',
+          onclick: toggleBeamer
+        }, ui.icon('beamer', 15), beaming ? 'Fenster schließen' : 'Beamerfenster'),
+        h('button.btn.btn--sm', {
           type: 'button', title: 'Vollbild auf diesem Bildschirm (Taste F)',
           onclick: function () { if (active) active.ctrl.toggleFullscreen(); }
         }, ui.icon('focus', 15), 'Vollbild'),
@@ -488,12 +515,15 @@
     var ctrl = wb.mount(stage, { whiteboardId: board.id });
     active = { id: board.id, ctrl: ctrl, refs: refs };
     buildChrome(ctrl, refs).forEach(function (node) { stage.appendChild(node); });
+    // Ist ein Beamerfenster offen, zeigt es ab jetzt diese Fläche.
+    BAO.whiteboardBeam.follow(ctrl);
   }
 
   BAO.views = BAO.views || {};
   BAO.views.whiteboard = {
     render: render,
     unmount: unmount,
+    toggleBeamer: toggleBeamer,
     /** Für Prüfungen: die laufende Steuerung der Fläche. */
     controller: function () { return active ? active.ctrl : null; }
   };

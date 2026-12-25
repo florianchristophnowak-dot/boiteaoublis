@@ -41,7 +41,8 @@ boite-a-oublis/
 │       │                         board (freie Fläche)
 │       ├── whiteboard/           ink (Geometrie: Treffer, Radieren, Lasso),
 │       │                         canvas (Zeichnen, Stift/Finger/Maus, Werkzeuge),
-│       │                         export (Whiteboard als Bild)
+│       │                         export (Whiteboard als Bild),
+│       │                         beam (die Fläche im Beamerfenster)
 │       ├── views/                dashboard, vocab, starters, banks, bank-editor,
 │       │                         boards, board, whiteboards, whiteboard, present,
 │       │                         manage, data
@@ -96,6 +97,15 @@ auch für Handschrift. Damit das beim Schreiben nicht bremst, wird je Strich gen
 Punkte liegen kompakt (Zehntelpixel, Druck in Hundertsteln) und ausgedünnt vor, und die Fläche zeichnet sich
 selbst nach, statt die ganze Ansicht neu aufzubauen. Gezeichnet wird in Weltkoordinaten auf zwei
 übereinanderliegende Leinwände: unten die fertige Tinte, oben nur das, was sich gerade bewegt.
+
+**Das Whiteboard im Beamerfenster wird nachgezeichnet, nicht abgefilmt.**
+Das Beamerfenster bekommt zwei eigene Leinwände, und `whiteboard/beam.js` zeichnet darauf in dem Augenblick,
+in dem die Fläche auf dem Laptop zeichnet: dieselben Striche, derselbe Ausschnitt, in der Größe des
+Beamers (`canvas.js` meldet, was es eben getan hat – Tinte neu aufgebaut, nur verschoben, einen Strich
+angehängt, das Entstehende gezeichnet – und gibt mit `snapshot()` heraus, was dazu nötig ist). Ein
+abgefilmtes Bild der Laptop-Leinwand wäre einfacher, zeigte aber Auswahlrahmen und Radierkreis und wäre in
+der Auflösung des Laptops unscharf. Die Ebene liegt über der Bühne, die Wortbank und Tafel benutzen; wem
+die eine Leinwand gerade gehört, regeln die drei unter sich: Wer startet, lässt die anderen anhalten.
 
 **Tinte ist eine Fläche, keine Linie.**
 Eine Linie hat auf der Leinwand genau eine Breite; wer die Breite unterwegs wechselt, muss den Strich in
@@ -213,6 +223,9 @@ Der Abschnitt zum Handballen stellt nach, was beim Schreiben geschieht: Die Hand
 auf, vor ihm oder während er dicht über der Fläche schwebt; das System nimmt eine Berührung nachträglich
 zurück; ein abgelegter Stift zittert nur. In keinem Fall darf sich die Ansicht verschieben – und ein
 Finger, der wirklich verschieben will, muss es weiterhin können.
+Der Abschnitt zum Whiteboard auf dem Beamer vergleicht beide Fenster Bildpunkt für Bildpunkt: Wo die
+Tinte auf dem Laptop liegt, liegt sie auch auf dem Beamer – beim Schreiben, Radieren, Verschieben und nach
+einer Größenänderung –, und was der Lehrkraft gehört (Lasso, Auswahl, Radierkreis), kommt dort nicht an.
 Der Abschnitt zur Sicherung in einen Ordner läuft als einziger über eine http-Adresse (den Server aus
 `tools/serve.mjs`): Den Ordnerdialog des Browsers kann ein Test nicht bedienen, also vertritt ihn ein
 Ordner im privaten Dateisystem des Browsers, und das gibt es nur dort. Geprüft werden das Schreiben nach

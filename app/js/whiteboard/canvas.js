@@ -559,7 +559,10 @@
   /* Die Fläche eines fertigen Strichs wird einmal berechnet und als Pfad
      aufbewahrt – wie beim Rahmen gilt die Kennung mit einer kleinen Signatur
      als Schlüssel. Neu berechnet wird erst, wenn eine deutlich stärkere
-     Vergrößerung eine feinere Unterteilung verlangt. */
+     Vergrößerung eine feinere Unterteilung verlangt. Ein Pfad, der eine Stufe
+     feiner ist als nötig, bleibt gültig: Laptop und Beamerfenster zeichnen
+     dieselben Striche in leicht verschiedener Größe und nähmen einander den
+     Pfad sonst bei jedem Bild wieder weg. */
   var inkPaths = new Map();
   var inkPathLoad = 0;                // Eckpunkte aller aufbewahrten Pfade
   var INK_PATH_LIMIT = 1500000;
@@ -580,7 +583,7 @@
   function inkPath(stroke, quality) {
     var sig = inkSignature(stroke);
     var entry = inkPaths.get(stroke.id);
-    if (entry && entry.sig === sig && entry.quality === quality) return entry.path;
+    if (entry && entry.sig === sig && (entry.quality === quality || entry.quality === quality * 2)) return entry.path;
     if (entry) inkPathLoad -= entry.load;
     var path = new Path2D();
     var load = traceInk(path, stroke, 0, quality);
@@ -846,6 +849,7 @@
     var wheelBurst = false;
     var appending = false;              // der gerade gespeicherte Strich wird auf die Tinte gesetzt
     var destroyed = false;
+    var mirror = null;                  // zweite Ausgabe derselben Fläche: das Beamerfenster (whiteboard/beam.js)
 
     function currentBoard() { return select.whiteboard(BAO.store.getState(), whiteboardId); }
     function strokesNow() {
@@ -892,6 +896,15 @@
 
     /* --- Zeichnen --------------------------------------------------------------- */
 
+    /* Die zweite Ausgabe erfährt, was auf dieser Fläche eben gezeichnet wurde –
+       'ink' (Tinte neu aufgebaut), 'shift' (Tinte nur verschoben), 'append'
+       (ein Strich kam obenauf), 'live' (das Entstehende) – und zeichnet es mit
+       den Daten aus snapshot() nach. */
+    function tellMirror(what, extra) {
+      if (!mirror) return;
+      try { mirror(what, extra); } catch (err) { console.error('Fehler in der zweiten Ausgabe des Whiteboards:', err); }
+    }
+
     function schedule() {
       if (frame || destroyed) return;
       frame = win.requestAnimationFrame(tick);
@@ -916,6 +929,7 @@
         var loy = lv.cy - size.h / 2 / lv.zoom;
         inkCanvas.style.transformOrigin = '0 0';
         inkCanvas.style.transform = 'translate(' + ((lox - ox) * view.zoom) + 'px,' + ((loy - oy) * view.zoom) + 'px) scale(' + (view.zoom / lv.zoom) + ')';
+        tellMirror('shift');
         if (settleTimer) clearTimeout(settleTimer);
         settleTimer = setTimeout(function () {
           settleTimer = null;
@@ -953,6 +967,8 @@
       });
       ictx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
       lastPaint.view = { cx: view.cx, cy: view.cy, zoom: view.zoom };
+      tellMirror('ink');
+      // Die Dauer zählt beide Ausgaben – an ihr hängt, ob eine volle Fläche beim Verschieben nur mitwandert.
       lastPaint.ms = (win.performance ? win.performance.now() : Date.now()) - started;
     }
 
@@ -1001,7 +1017,7 @@
       lctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
       lctx.clearRect(0, 0, size.w, size.h);
       var eraserCursor = tools.tool === 'eraser' && hover && (!gesture || gesture.kind === 'erase');
-      if (!gesture && !selection.ids.length && !eraserCursor) return;
+      if (!gesture && !selection.ids.length && !eraserCursor) { tellMirror('live'); return; }
       applyView(lctx, view, size);
       var z = view.zoom;
 
@@ -1044,6 +1060,7 @@
         lctx.restore();
       }
       lctx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+      tellMirror('live');
     }
 
     /* --- Größe --------------------------------------------------------------- */
@@ -1371,6 +1388,7 @@
         applyView(ictx, view, size);
         drawStroke(ictx, full, colors, 0, size.dpr * view.zoom, true);
         ictx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+        tellMirror('append', full);
       } else {
         dirty.ink = true;
       }
@@ -1419,6 +1437,7 @@
       applyView(ictx, view, size);
       drawStroke(ictx, stroke, colors, 0, size.dpr * view.zoom, true);
       ictx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+      tellMirror('append', stroke);
       g.appended = !dirty.ink;          // nichts sonst verlangt einen Neuaufbau (siehe endGesture)
     }
 
@@ -1967,8 +1986,31 @@
       toggleFullscreen: toggleFullscreen,
       repaint: function () { colors = resolveColors(doc); dirty.ink = true; dirty.live = true; schedule(); },
       flushView: function () { persistView.cancel(); rememberView(); setView(whiteboardId, view); },
+      /**
+       * Was eine zweite Ausgabe braucht, um dasselbe zu zeigen: Ausschnitt, Tinte
+       * und das, was gerade entsteht. Werkzeuge, Auswahl, Lasso und Radierkreis
+       * gehören nicht dazu.
+       */
+      snapshot: function () {
+        var b = currentBoard();
+        var moving = gesture && gesture.kind === 'move' ? gesture : null;
+        return {
+          view: { cx: view.cx, cy: view.cy, zoom: view.zoom },
+          size: { w: size.w, h: size.h },
+          colors: colors,
+          background: b ? b.background : 'plain',
+          strokes: strokesNow(),
+          hidden: gesture && gesture.hideSelected ? selection.set : null,
+          drawing: gesture && (gesture.kind === 'draw' || gesture.kind === 'mark') && gesture.stroke ? gesture.stroke : null,
+          moving: moving ? { strokes: moving.selected, dx: moving.dx, dy: moving.dy } : null
+        };
+      },
+      /** fn(what, extra) – siehe tellMirror. Ohne Argument endet die zweite Ausgabe. */
+      setMirror: function (fn) { mirror = typeof fn === 'function' ? fn : null; },
       destroy: function () {
         if (destroyed) return;
+        tellMirror('gone');
+        mirror = null;
         destroyed = true;
         persistView.cancel();
         rememberView();
@@ -2008,6 +2050,9 @@
     saveTools: saveTools,
     resolveColors: resolveColors,
     colorOf: colorOf,
+    applyView: applyView,
+    visibleBox: visibleBox,
+    drawBackground: drawBackground,
     drawStrokes: drawStrokes,
     drawStroke: drawStroke,
     thumbnail: thumbnail,

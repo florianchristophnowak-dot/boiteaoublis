@@ -132,8 +132,9 @@
     var store = BAO.store.getState();
     var bank = bankId ? select.bank(store, bankId) : null;
 
-    // Es gibt nur eine Leinwand: Eine laufende Tafel gibt sie hier ab.
+    // Es gibt nur eine Leinwand: Eine laufende Tafel gibt sie hier ab, ein Whiteboard ebenso.
     if (BAO.board && BAO.board.isActive()) BAO.board.stop();
+    if (BAO.whiteboardBeam && BAO.whiteboardBeam.isActive()) BAO.whiteboardBeam.stop();
     output.setHint(output.DEFAULT_HINT);
 
     state.active = true;

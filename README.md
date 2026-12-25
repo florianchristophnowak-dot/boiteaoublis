@@ -89,7 +89,8 @@ die App das und bietet den Vollbildmodus an.
 1. **Whiteboards → Neues Whiteboard**, Titel eingeben.
 2. Mit dem Stift schreiben. Ein Finger verschiebt die Fläche, zwei Finger zoomen.
 3. Links das Werkzeug wählen: Stift, Marker, Textmarker, Korrekturzeichen (samt Unterstreichungen), Radierer, Auswahl.
-4. **Vollbild** (`F`) für den Beamer-Bildschirm.
+4. **Beamerfenster** öffnet ein zweites Fenster; dieses auf den Beamer-Bildschirm ziehen und dort `F` drücken.
+   Die Klasse sieht die Fläche, die Werkzeuge bleiben auf dem Laptop. Mit nur einem Bildschirm: **Vollbild** (`F`).
 
 ### Mit einer Wortbank (vollständige Ansicht)
 
@@ -104,7 +105,7 @@ die App das und bietet den Vollbildmodus an.
 |---|---|
 | `Strg + K` | Schnellsuche über den gesamten Bestand |
 | `Strg + L` | Live-Hilfe einblenden |
-| `Strg + B` | Beamerfenster öffnen / schließen |
+| `Strg + B` | Beamerfenster öffnen / schließen – es zeigt, was zuletzt geöffnet wurde: Tafel, Whiteboard oder Wortbank |
 | `Strg + Z` / `Strg + Umschalt + Z` | Rückgängig / Wiederherstellen (in einem Textfeld: die Tipparbeit dort) |
 | `Strg + S` | Sicherungsdatei erstellen |
 | `Alt + 1 … 9` | Ansicht wechseln |
@@ -128,6 +129,7 @@ oder einen Klick daneben – der Dialog fragt erst nach; ein zweites `Esc` verwi
 | `+` `−` `0` · `F` | Zoom · Vollbild |
 | `Strg + Mausrad` · `Leertaste` + Ziehen | zoomen · Fläche verschieben |
 | `Entf` / `Esc` | Auswahl löschen / aufheben |
+| `Strg + B` · im Beamerfenster `F` | Beamerfenster öffnen oder schließen · dort Vollbild |
 
 | In der Wortbank-Projektion (Steuerfenster **und** Beamerfenster) | |
 |---|---|
@@ -316,6 +318,23 @@ automatisch lokal gespeichert, in Export und Import enthalten und mit `Strg + Z`
 Geschriebene als PNG-Datei – nicht nur den sichtbaren Ausschnitt, stets hell wie auf Papier und in
 doppelter Auflösung. So kommt ein Tafelbild aufs Arbeitsblatt oder auf die Lernplattform.
 
+### Auf den Beamer
+
+**Beamerfenster** im Kopf des Whiteboards (oder `Strg + B`) öffnet ein zweites Fenster für den
+Beamer-Bildschirm; `F` setzt es dort ins Vollbild. Es zeigt die Fläche so, wie sie auf dem Laptop zu sehen
+ist – **denselben Ausschnitt, dieselbe Tinte und jeden Strich schon, während er entsteht.** Werkzeugleisten,
+Auswahl, Lasso und Radierkreis bleiben auf dem Laptop; verschieben und zoomen gilt für beide.
+
+* **Die Klasse sieht genau den Ausschnitt des Laptops, nicht mehr.** Haben Laptop und Beamer verschiedene
+  Seitenverhältnisse, bleibt neben der Fläche ein dunkler Rand. Was außerhalb des eigenen Bildes liegt – ein
+  Lösungsvorschlag am Rand etwa –, bleibt verborgen, bis die Fläche dorthin geschoben wird.
+* **Es gibt nur eine Leinwand.** Das Beamerfenster zeigt, was zuletzt geöffnet wurde: Wer von der Tafel ins
+  Whiteboard wechselt, zeigt das Whiteboard; wer eine Wortbank projiziert, zeigt die Wortbank.
+* **Das Bild bleibt stehen**, wenn die Ansicht des Whiteboards verlassen wird – etwa um ein Wort
+  nachzuschlagen. Erst eine Tafel, eine Wortbank oder ein anderes Whiteboard löst es ab.
+* Blockiert der Browser das zweite Fenster, meldet die App das. Mit nur einem Bildschirm bleibt das
+  **Vollbild** (`F`): Dort sind die Leisten zu sehen, alles andere nicht.
+
 ---
 
 ## 5. Wie die Inhalte organisiert sind
@@ -475,7 +494,7 @@ Die Projektionsansicht ist bewusst reduziert: keine Bedienelemente, kein Menü, 
 
 1. **Eigenes Beamerfenster** (bevorzugt): ein zweites Browserfenster, das auf den zweiten Bildschirm gezogen
    und dort mit `F` (bei einer Tafel: `Alt + F`) in den Vollbildmodus gesetzt wird. Es zeigt immer denselben
-   Stand wie die Steuerung.
+   Stand wie die Steuerung. Dasselbe Fenster zeigt auch eine Tafel oder die Fläche eines Whiteboards.
 2. **Vollbild-Überlagerung**: Wenn der Browser das Pop-up blockiert oder nur ein Bildschirm zur Verfügung
    steht, blendet die App die Projektion als Vollbild über die eigene Oberfläche.
 

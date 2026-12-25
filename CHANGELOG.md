@@ -22,6 +22,8 @@ Fasst alles zusammen, was seit dem 6. November 2026 unter der Nummer 1.2.0 dazug
   Tafel, Whiteboard oder Wortbank für die Parallelklasse kopieren.
 * **Genusfarben je Sprache.** Spanische, italienische und deutsche Artikel bekommen die richtige Farbe
   („el agua“ bleibt feminin); Englisch bleibt ohne Farbe. Die Sprache eines Fachs lässt sich festlegen.
+* **Whiteboard auf dem Beamer.** Ein eigenes Beamerfenster zeigt die Fläche ohne Werkzeuge: denselben
+  Ausschnitt wie auf dem Laptop und jeden Strich schon, während er entsteht.
 
 ### Verbessert
 

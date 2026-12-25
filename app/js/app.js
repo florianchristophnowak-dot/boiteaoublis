@@ -690,7 +690,11 @@
       }
       if (mod && key === 'b') {
         event.preventDefault();
-        if (BAO.output.isWindowOpen()) BAO.output.closeWindow(); else ensureOutput();
+        // Das Whiteboard hat sein eigenes Vollbild: Lässt der Browser kein zweites
+        // Fenster zu, meldet es das, statt die leere Bühne über die Fläche zu legen.
+        if (current.path === 'whiteboard') BAO.views.whiteboard.toggleBeamer();
+        else if (BAO.output.isWindowOpen()) BAO.output.closeWindow();
+        else ensureOutput();
         return;
       }
       if (wantsView) {
