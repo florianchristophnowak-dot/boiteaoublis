@@ -48,6 +48,98 @@
     return h('div.note.note--ok', { dataset: { backup: 'ok' }, text: 'Alles gesichert – Sicherungsdatei vom ' + when + '.' });
   }
 
+  /* --- Von selbst in einen Ordner --------------------------------------------------- */
+
+  function chooseBackupFolder() {
+    BAO.autoBackup.chooseFolder().then(function (result) {
+      var folder = BAO.autoBackup.info().folder;
+      if (result.ok) {
+        BAO.toast.ok('Ab jetzt schreibt die App die Sicherungsdatei von selbst in den Ordner „' + folder + '“.',
+          { timeout: 7000 });
+      } else if (result.denied) {
+        BAO.toast.show('Ohne Freigabe kann die App nicht in den Ordner „' + folder + '“ schreiben.');
+      } else if (!result.cancelled) {
+        BAO.toast.error('Der Ordner ließ sich nicht einrichten. ' + (result.error || ''));
+      }
+    });
+  }
+
+  /**
+   * Der Abschnitt „Von selbst in einen Ordner“ der Sicherungskarte: Was gilt
+   * gerade, und was lässt sich tun?
+   */
+  function autoBackupBlock(app) {
+    var auto = BAO.autoBackup.info();
+    var heading = h('span.label', { text: 'Von selbst in einen Ordner' });
+    if (!auto.supported) {
+      return h('div.autobackup', { dataset: { auto: 'unsupported' } }, heading,
+        h('p.hint', {
+          text: 'Dieser Browser kann nicht selbst in einen Ordner schreiben – das geht in Chrome und Edge. '
+            + 'Hier bleibt es bei der Datei im Download-Ordner.'
+        }));
+    }
+    if (!auto.folder) {
+      return h('div.autobackup', { dataset: { auto: 'off' } }, heading,
+        h('p.hint', {
+          text: 'Einmal einen Ordner wählen – am besten auf dem Stick oder in der Schul-Cloud. Die App schreibt '
+            + 'die Sicherungsdatei dann selbst hinein, sobald sich etwas geändert hat: je Tag eine Datei, die jüngsten '
+            + BAO.autoBackup.KEEP_FILES + ' bleiben liegen.'
+        }),
+        h('button.btn.btn--wide', { type: 'button', text: 'Ordner wählen …', onclick: chooseBackupFolder }));
+    }
+
+    var name = '„' + auto.folder + '“';
+    var note;
+    var primary = null;
+    if (auto.permission === 'granted' && !auto.error) {
+      note = h('div.note.note--ok', {},
+        h('strong', { text: 'Die App sichert von selbst in den Ordner ' + name + '. ' }),
+        auto.lastFile ? 'Zuletzt geschrieben: ' + auto.lastFile + ', ' + util.relativeDate(auto.lastWriteAt) + '.'
+          : 'Geschrieben wird, sobald sich etwas geändert hat.',
+        auto.remembered ? null : ' Merken konnte sich der Browser den Ordner nicht – nach dem Schließen muss er neu gewählt werden.');
+      primary = h('button.btn', {
+        type: 'button', text: 'Jetzt schreiben', title: 'Sicherungsdatei jetzt in den Ordner schreiben (Strg + S)',
+        onclick: function () { app.backupNow(); }
+      });
+    } else if (auto.permission === 'granted') {
+      note = h('div.note.note--warn', {},
+        h('strong', { text: 'In den Ordner ' + name + ' ließ sich nicht schreiben. ' }), auto.error);
+      primary = h('button.btn.btn--primary', {
+        type: 'button', text: 'Noch einmal versuchen', onclick: function () { app.backupNow(); }
+      });
+    } else {
+      note = h('div.note.note--warn', {},
+        h('strong', { text: 'Der Ordner ' + name + ' braucht wieder die Freigabe. ' }),
+        auto.permission === 'denied'
+          ? 'Sie wurde abgelehnt. Solange sie fehlt, schreibt die App nicht von selbst.'
+          : 'Nach einem Neustart fragt der Browser erneut – es sei denn, du erlaubst es in seiner Rückfrage dauerhaft. '
+            + 'Solange die Freigabe fehlt, schreibt die App nicht von selbst.');
+      primary = h('button.btn.btn--primary', {
+        type: 'button', text: 'Ordner wieder freigeben',
+        onclick: function () {
+          BAO.autoBackup.grant().then(function (result) {
+            if (result.ok) BAO.toast.ok('Freigegeben – die Sicherungsdatei ist geschrieben.');
+            else if (result.denied) BAO.toast.show('Die Freigabe wurde nicht erteilt.');
+            else if (result.error) BAO.toast.error(result.error);
+          });
+        }
+      });
+    }
+    return h('div.autobackup', { dataset: { auto: auto.error && auto.permission === 'granted' ? 'error' : auto.permission } },
+      heading, note,
+      h('div.row', {},
+        primary,
+        h('button.btn', { type: 'button', text: 'Anderen Ordner wählen …', onclick: chooseBackupFolder }),
+        h('button.btn.btn--ghost', {
+          type: 'button', text: 'Nicht mehr von selbst sichern',
+          onclick: function () {
+            BAO.autoBackup.forget().then(function () {
+              BAO.toast.show('Die App schreibt nicht mehr von selbst. Die Dateien im Ordner bleiben liegen.');
+            });
+          }
+        })));
+  }
+
   /** Wie voll ist der Speicher des Browsers? Handschrift braucht am meisten Platz. */
   function usageNote(storage) {
     var usage = storage.usage;
@@ -668,6 +760,7 @@
             type: 'button', title: 'Sicherungsdatei erstellen (Strg + S)', onclick: exportAll
           }, ui.icon('download', 16), 'Alle Daten exportieren'),
           h('span.hint', { text: 'Geht von überall mit Strg + S oder einem Klick auf den Sicherungsstand unten in der Fußzeile.' }),
+          autoBackupBlock(app),
           h('button.btn.btn--wide', {
             type: 'button',
             text: ctx.group ? 'Wortschatz von ' + ctx.group.name + ' als CSV' : 'CSV-Export (Lerngruppe wählen)',

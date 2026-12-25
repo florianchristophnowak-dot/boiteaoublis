@@ -40,6 +40,38 @@
     };
   }
 
+  /**
+   * Schreibt eine Sicherung als Text: gegliedert und lesbar wie
+   * JSON.stringify(wert, null, 2), nur stehen reine Zahlenreihen in einer
+   * Zeile. Die Punkte der Handschrift sind solche Reihen – jede Zahl in
+   * eigener, eingerückter Zeile machte die Datei dreieinhalbmal so groß.
+   */
+  function serialize(value) {
+    function numbersOnly(list) {
+      for (var i = 0; i < list.length; i++) if (typeof list[i] !== 'number') return false;
+      return true;
+    }
+    function write(node, indent) {
+      if (node === null || typeof node !== 'object') return JSON.stringify(node);
+      var inner = indent + '  ';
+      if (Array.isArray(node)) {
+        if (!node.length) return '[]';
+        if (numbersOnly(node)) return JSON.stringify(node);
+        return '[\n' + node.map(function (item) {
+          var text = write(item, inner);
+          return inner + (text === undefined ? 'null' : text);
+        }).join(',\n') + '\n' + indent + ']';
+      }
+      var parts = [];
+      Object.keys(node).forEach(function (key) {
+        var text = write(node[key], inner);
+        if (text !== undefined) parts.push(inner + JSON.stringify(key) + ': ' + text);
+      });
+      return parts.length ? '{\n' + parts.join(',\n') + '\n' + indent + '}' : '{}';
+    }
+    return write(value, '');
+  }
+
   function suggestFilename(state) {
     var d = new Date();
     var stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -54,7 +86,7 @@
     payload.data.meta = Object.assign({}, payload.data.meta, {
       lastBackupAt: payload.exportedAt, unsavedSince: ''
     });
-    util.downloadText(suggestFilename(state), JSON.stringify(payload, null, 2), 'application/json');
+    util.downloadText(suggestFilename(state), serialize(payload), 'application/json');
     if (BAO.store && BAO.store.getState() === state) markBackedUp(payload.exportedAt);
     return payload;
   }
@@ -68,10 +100,15 @@
   var DAY = 24 * 60 * 60 * 1000;
   var REMIND_AFTER_DAYS = 7;
 
-  function markBackedUp(at) {
+  /**
+   * Vermerkt im Bestand, dass es eine Sicherungsdatei von diesem Zeitpunkt gibt.
+   * options.stillOpen: Seit dem Schreiben der Datei wurde weitergearbeitet –
+   * der Zeitpunkt gilt, „ungesichert“ bleibt stehen.
+   */
+  function markBackedUp(at, options) {
     BAO.store.commit('Sicherung erstellt', function (draft) {
       draft.meta.lastBackupAt = at || util.nowISO();
-      draft.meta.unsavedSince = '';
+      if (!(options && options.stillOpen)) draft.meta.unsavedSince = '';
     }, { undoable: false });
   }
 
@@ -226,6 +263,7 @@
 
   BAO.backup = {
     buildExport: buildExport,
+    serialize: serialize,
     exportToFile: exportToFile,
     markBackedUp: markBackedUp,
     status: status,

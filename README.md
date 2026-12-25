@@ -496,10 +496,39 @@ Der Browserspeicher ist aber kein Tresor: Wird er geleert oder der Rechner gewec
 die Datei. Laufen eine Woche lang Änderungen ohne Datei auf, erinnert die App beim Start daran –
 höchstens einmal am Tag.
 
+### Von selbst in einen Ordner (Chrome und Edge)
+
+Unter **Daten → Von selbst in einen Ordner → Ordner wählen …** lässt sich einmal ein Ordner bestimmen, am
+besten auf dem Stick oder in der Schul-Cloud. Von da an schreibt die App die Sicherungsdatei selbst hinein:
+
+* etwa 20 Sekunden nach der letzten Änderung, bei durchgehender Arbeit spätestens nach drei Minuten, und
+  wenn man in ein anderes Fenster wechselt;
+* **je Tag eine Datei** `boite-a-oublis_auto_JJJJ-MM-TT.json`. Ein Fehler von heute überschreibt also nicht
+  die Datei von gestern. Aufbewahrt werden die jüngsten 14 Tage; ältere Tagesdateien entfernt die App.
+  Alles andere im Ordner rührt sie nicht an;
+* `Strg + S` und der Klick in der Fußzeile schreiben dann sofort in diesen Ordner statt in den
+  Download-Ordner. **Alle Daten exportieren** lädt weiterhin eine Datei herunter.
+
+Der Browser fragt beim Wählen, ob die Seite den Ordner bearbeiten darf. **Nach einem Neustart des Browsers
+kann er diese Freigabe erneut verlangen.** Die App schreibt dann nicht still ins Leere: Sie meldet es beim
+Start, die Fußzeile zeigt „Ordner für die Sicherung freigeben“, und ein Klick darauf (oder `Strg + S`) holt
+die Freigabe zurück. Wer in der Rückfrage des Browsers die dauerhafte Erlaubnis wählt, wird nicht wieder
+gefragt. Ist der Ordner einmal nicht erreichbar – Stick abgezogen, Laufwerk voll –, steht das ebenfalls in
+der Fußzeile, und der Bestand gilt weiter als ungesichert.
+
+Solange die App wegen eines beschädigten, neueren oder geteilten Bestands angehalten ist (siehe „Wenn etwas
+nicht stimmt“), schreibt sie nicht in den Ordner; `Strg + S` gibt dann eine Datei in die Hand.
+
+Firefox und Safari bieten die Schnittstelle dafür nicht an (File System Access API). Dort bleibt es beim
+Herunterladen, und die Datenansicht sagt das. Welcher Ordner gewählt ist, merkt sich der Browser in seiner
+IndexedDB – es steht nicht im Bestand und wandert nicht mit auf einen anderen Rechner.
+
 ### Export
 
 **Daten → Alle Daten exportieren** (oder `Strg + S`) schreibt eine Datei
 `boite-a-oublis_JJJJ-MM-TT_hhmm.json` mit dem gesamten Bestand samt Tafeln, Whiteboards und Einstellungen.
+Die Datei ist gegliedert und mit einem Texteditor lesbar; nur die Zahlenreihen der Handschrift stehen je
+Strich in einer Zeile – das hält sie bei viel Handschrift auf gut einem Drittel der früheren Größe.
 Zusätzlich lässt sich der Wortschatz einer Lerngruppe als CSV ausgeben. Die Ansicht *Daten* zeigt, wie
 voll der Browserspeicher ist – am meisten Platz brauchen Whiteboards mit viel Handschrift.
 
@@ -593,6 +622,7 @@ boite-a-oublis/
 │       ├── core/                 util, storage, schema, migrations, store,
 │       │                         lang (Sprache eines Fachs, Artikel und Genus),
 │       │                         selectors, search, csv, backup,
+│       │                         autobackup (Sicherungsdatei von selbst in einen Ordner),
 │       │                         stock (Bestandspflege: wiedererkennen, kopieren, entfernen)
 │       ├── data/seed.js          Beispieldaten
 │       ├── ui/                   layers (Meldungen und Dialoge ziehen mit ins Vollbild), toast, modal,
@@ -611,7 +641,7 @@ boite-a-oublis/
 │       └── main.js               Start
 ├── tools/
 │   ├── build.mjs                 erzeugt dist/boite-a-oublis.html
-│   ├── serve.mjs                 kleiner Webserver für die Entwicklung
+│   ├── serve.mjs                 kleiner Webserver für die Entwicklung und einen Testabschnitt
 │   └── check.mjs                 Selbstprüfung ohne Browser
 ├── tests/e2e.mjs                 Durchlauf der Bedienabläufe im echten Browser
 └── docs/datenmodell.md           Referenz des Datenmodells
@@ -740,6 +770,11 @@ Weitere Abschnitte prüfen das Vollbild (Meldungen, Schnellsuche und Dialoge ble
 Genusfarben je Sprache, den CSV-Import und die Zugänglichkeit: verknüpfte Beschriftungen, die Abfolge der
 Überschriften, den Kontrast jedes Textes in beiden Themen, die Kopfzeile und die Leisten des Whiteboards
 bei mehreren Breiten und die Trefferflächen bei Bedienung mit dem Finger.
+Der Abschnitt zur Sicherung in einen Ordner läuft als einziger über eine http-Adresse (den Server aus
+`tools/serve.mjs`): Den Ordnerdialog des Browsers kann ein Test nicht bedienen, also vertritt ihn ein
+Ordner im privaten Dateisystem des Browsers, und das gibt es nur dort. Geprüft werden das Schreiben nach
+einer Änderung, die Tagesdateien samt Aufräumen, der Neustart mit und ohne Freigabe, Fehler beim Schreiben
+und dass ein angehaltener Bestand nichts überschreibt.
 Ein eigener Abschnitt prüft dieselben Abläufe zusätzlich in der portablen
 Einzeldatei `dist/boite-a-oublis.html` – dort lief einmal ein Einbettungsfehler auf, den der Quelltext
 nicht hatte. Bildschirmfotos landen in `tests/output/`.

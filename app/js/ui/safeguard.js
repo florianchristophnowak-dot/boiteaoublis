@@ -86,7 +86,8 @@
   }
 
   function backupFromAlarm() {
-    BAO.app.backupNow();
+    // Hier zählt die Datei in der Hand – auch wenn sonst ein Ordner bedient wird.
+    BAO.app.backupNow({ download: true });
     alarm.note = 'Sicherungsdatei erstellt um ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr.';
     renderAlarm(BAO.store.storageInfo());
   }
@@ -411,7 +412,7 @@
       actions: [
         info.unsaved ? {
           label: 'Stand dieses Fensters als Datei sichern', kind: 'ghost',
-          onSelect: function () { BAO.app.backupNow(); return false; }
+          onSelect: function () { BAO.app.backupNow({ download: true }); return false; }
         } : null,
         { label: 'Später', value: 'later' },
         {
@@ -455,7 +456,7 @@
     } else if (detail.kind === 'safety-dropped') {
       BAO.toast.show('Der Speicher wurde knapp: Die Sicherheitskopie vom letzten Einlesen musste dem '
         + 'laufenden Bestand weichen.', {
-        actionLabel: 'Sicherungsdatei erstellen', onAction: function () { BAO.app.backupNow(); }, timeout: 14000
+        actionLabel: 'Sicherungsdatei erstellen', onAction: function () { BAO.app.backupNow({ download: true }); }, timeout: 14000
       });
     }
   }

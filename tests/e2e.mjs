@@ -9,6 +9,7 @@ import { createRequire } from 'node:module';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createAppServer } from '../tools/serve.mjs';
 
 const require = createRequire(import.meta.url);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1692,6 +1693,312 @@ async function checkAccessibility(browser) {
     pen.tool >= 44 && pen.swatch >= 32 && pen.apart, JSON.stringify(pen));
   check('14l: keine Fehler bei Fingerbedienung', touchErrors.length === 0, touchErrors.join(' | '));
   await touch.close();
+}
+
+/* ==========================================================================
+   14m. Sicherungsdatei von selbst in einen Ordner
+   Den Ordnerdialog des Browsers kann ein Test nicht bedienen. Ihn vertritt
+   ein Ordner im privaten Dateisystem des Browsers: ein echter Ordnerverweis,
+   der sich merken, beschreiben und auflisten lässt. Dieses Dateisystem gibt
+   es nur unter einer http-Adresse – deshalb läuft dieser eine Abschnitt über
+   den kleinen Server aus tools/serve.mjs.
+   ========================================================================== */
+async function checkAutoBackup(browser) {
+  section('14m. Sicherungsdatei von selbst in einen Ordner');
+
+  // --- Ohne die Schnittstelle (Firefox, Safari): Es bleibt beim Herunterladen ---
+  {
+    const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+    await context.addInitScript(() => { delete window.showDirectoryPicker; });
+    const page = await context.newPage();
+    const downloads = [];
+    page.on('download', (download) => downloads.push(download.suggestedFilename()));
+    await page.goto(appUrl);
+    await appReady(page);
+    await page.evaluate(() => BAO.app.go('daten'));
+    await page.waitForTimeout(350);
+    const block = await page.evaluate(() => {
+      const node = document.querySelector('.autobackup');
+      return { state: node.dataset.auto, text: node.textContent, buttons: node.querySelectorAll('button').length };
+    });
+    check('ohne die Schnittstelle sagt die Datenansicht, dass es in Chrome und Edge geht',
+      block.state === 'unsupported' && /Chrome und Edge/.test(block.text) && block.buttons === 0, JSON.stringify(block));
+    await addTerm(page, 'von Hand gesichert', true);
+    await page.keyboard.press('Control+s');
+    await page.waitForTimeout(400);
+    check('Strg + S lädt dort wie bisher eine Datei herunter',
+      downloads.some((name) => /^boite-a-oublis_\d{4}-\d{2}-\d{2}_\d{4}\.json$/.test(name)), downloads.join(', '));
+    await context.close();
+  }
+
+  const server = createAppServer();
+  await new Promise((done) => server.listen(0, '127.0.0.1', done));
+  const base = 'http://127.0.0.1:' + server.address().port + '/';
+  const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+  await context.addInitScript(() => {
+    window.showDirectoryPicker = async () =>
+      (await navigator.storage.getDirectory()).getDirectoryHandle('Sicherungen', { create: true });
+    // „Nach dem Neustart des Browsers“: Die Freigabe fehlt, bis sie neu erteilt wird.
+    const lost = () => sessionStorage.getItem('test.freigabe') === 'fehlt';
+    const query = FileSystemHandle.prototype.queryPermission;
+    FileSystemHandle.prototype.queryPermission = function (options) {
+      return lost() ? Promise.resolve('prompt') : query.call(this, options);
+    };
+    FileSystemHandle.prototype.requestPermission = function () {
+      sessionStorage.removeItem('test.freigabe');
+      return Promise.resolve('granted');
+    };
+    // „Der Ordner ist weg“ und „der Browser hat die Freigabe eingezogen“
+    const getFile = FileSystemDirectoryHandle.prototype.getFileHandle;
+    FileSystemDirectoryHandle.prototype.getFileHandle = function (name, options) {
+      const failure = sessionStorage.getItem('test.fehler');
+      if (failure && options && options.create) return Promise.reject(new DOMException('Test', failure));
+      return getFile.call(this, name, options);
+    };
+  });
+  const page = await context.newPage();
+  const errors = [];
+  const downloads = [];
+  page.on('pageerror', (error) => errors.push('pageerror: ' + error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push('console: ' + message.text()); });
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+
+  const response = await page.goto(base);
+  await appReady(page);
+  check('die Startadresse des lokalen Servers führt in die lauffähige App',
+    response.ok() && new URL(page.url()).pathname === '/app/' && errors.length === 0, page.url() + ' ' + errors.join(' | '));
+
+  const folder = () => page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Sicherungen', { create: true });
+    const names = [];
+    for await (const name of dir.keys()) names.push(name);
+    return names.sort();
+  });
+  const readFile = (name) => page.evaluate(async (file) => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Sicherungen', { create: true });
+    return (await (await dir.getFileHandle(file)).getFile()).text();
+  }, name);
+  const auto = () => page.evaluate(() => BAO.autoBackup.info());
+  const blockState = () => page.evaluate(() => document.querySelector('.autobackup').dataset.auto);
+  const foot = () => page.evaluate(() => {
+    const node = document.querySelector('[data-bind="backup-state"]');
+    return { text: node.textContent, state: node.dataset.backup };
+  });
+  const toasts = () => page.evaluate(() => Array.from(document.querySelectorAll('.toast')).map((node) => node.textContent).join(' | '));
+  const today = await page.evaluate(() => {
+    const d = new Date();
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  });
+  const todaysFile = 'boite-a-oublis_auto_' + today + '.json';
+
+  await page.evaluate(() => BAO.app.go('daten'));
+  await page.waitForTimeout(350);
+  check('zu Beginn ist kein Ordner gewählt', await blockState() === 'off' && (await folder()).length === 0);
+
+  // --- Ordner wählen: sofort die erste Datei ----------------------------------------
+  await addTerm(page, 'vor der Wahl', true);
+  await page.click('.autobackup button:has-text("Ordner wählen")');
+  await page.waitForFunction(() => BAO.autoBackup.info().lastFile);
+  await page.waitForTimeout(250);
+  const first = JSON.parse(await readFile(todaysFile));
+  check('nach der Wahl des Ordners liegt dort die Sicherungsdatei von heute',
+    (await folder()).join() === todaysFile && first.kind === 'boite-a-oublis.backup'
+    && first.data.lexemes.some((entry) => entry.term === 'vor der Wahl'), (await folder()).join());
+  check('die Datenansicht nennt Ordner und Datei, die Fußzeile „gerade eben“',
+    await blockState() === 'granted'
+    && /Sicherungen/.test(await page.textContent('.autobackup .note')) && (await page.textContent('.autobackup .note')).includes(todaysFile)
+    && /Sicherungsdatei: gerade eben/.test((await foot()).text) && (await foot()).state === 'ok', JSON.stringify(await foot()));
+  check('der Bestand gilt danach als gesichert – auch der in der Datei',
+    await page.evaluate(() => !BAO.backup.status(BAO.store.getState()).dirty) && first.data.meta.unsavedSince === '');
+
+  // --- Von selbst nach einer Änderung -------------------------------------------------
+  await page.evaluate(() => { BAO.autoBackup.timing.delay = 700; BAO.app.go('wortschatz'); });
+  await page.waitForTimeout(350);
+  await page.fill('input[aria-label="Wortschatz durchsuchen"]', 'stag');
+  await addTerm(page, 'von selbst gesichert', false);
+  // Die Änderung selbst baut die Liste neu auf. Erst danach wird die Ansicht
+  // markiert: Das Schreiben in den Ordner darf die Marke nicht mehr entfernen.
+  await page.waitForTimeout(250);
+  await page.evaluate(() => { document.querySelector('.view').dataset.probe = 'steht'; });
+  check('eine Änderung macht den Bestand ungesichert', await page.evaluate(() => BAO.backup.status(BAO.store.getState()).dirty));
+  await page.waitForFunction(() => !BAO.backup.status(BAO.store.getState()).dirty, null, { timeout: 5000 });
+  const second = JSON.parse(await readFile(todaysFile));
+  check('kurz darauf steht sie von selbst in der Datei von heute',
+    second.data.lexemes.some((entry) => entry.term === 'von selbst gesichert') && (await folder()).join() === todaysFile);
+  check('das Schreiben baut die Ansicht nicht neu auf: Suchfeld und Schreibmarke bleiben',
+    await page.evaluate(() => document.querySelector('.view').dataset.probe === 'steht'
+      && document.activeElement.getAttribute('aria-label') === 'Wortschatz durchsuchen' && document.activeElement.value === 'stag'));
+  await page.fill('input[aria-label="Wortschatz durchsuchen"]', '');
+  await page.evaluate(() => { BAO.autoBackup.timing.delay = 250; });
+
+  // --- Kompakt geschrieben ---------------------------------------------------------------
+  const compact = await page.evaluate(() => {
+    const ctx = BAO.select.context(BAO.store.getState());
+    BAO.store.commit('Test: Handschrift', (draft) => {
+      const board = BAO.schema.makeWhiteboard({ subjectId: ctx.subject.id, groupId: ctx.group.id, title: 'Viel Tinte' });
+      for (let i = 0; i < 300; i++) {
+        const points = [];
+        for (let k = 0; k < 80; k++) points.push(Math.round((i * 3 + k * 0.9) * 10) / 10, Math.round((i % 40) * 12.5 * 10) / 10, 0.5);
+        board.strokes.push(BAO.schema.makeStroke({ tool: 'pen', points }));
+      }
+      draft.whiteboards.push(board);
+    });
+    const payload = BAO.backup.buildExport(BAO.store.getState());
+    const text = BAO.backup.serialize(payload);
+    const lines = text.split('\n');
+    return {
+      same: JSON.stringify(JSON.parse(text)) === JSON.stringify(payload),
+      ratio: text.length / JSON.stringify(payload, null, 2).length,
+      readable: lines.length > 1000 && lines.some((line) => /^\s+"points": \[[-\d.,]+\],?$/.test(line)),
+      longestKey: lines.filter((line) => line.length > 400).every((line) => /"points": \[/.test(line))
+    };
+  });
+  check('die Datei bleibt gegliedert, Zahlenreihen der Handschrift stehen in einer Zeile',
+    compact.same && compact.readable && compact.longestKey, JSON.stringify(compact));
+  check('mit viel Handschrift ist sie weniger als halb so groß wie bisher', compact.ratio < 0.5, compact.ratio.toFixed(2));
+  await page.waitForFunction(() => !BAO.backup.status(BAO.store.getState()).dirty, null, { timeout: 5000 });
+  check('auch die große Datei lässt sich wieder einlesen',
+    await page.evaluate(async (file) => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Sicherungen');
+      const text = await (await (await dir.getFileHandle(file)).getFile()).text();
+      const result = BAO.backup.analyse(text, BAO.store.getState());
+      return result.ok && result.incoming.whiteboards.some((board) => board.title === 'Viel Tinte' && board.strokes.length === 300);
+    }, todaysFile));
+
+  // --- Je Tag eine Datei, die jüngsten 14 bleiben ---------------------------------------
+  await page.evaluate(async () => {
+    const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Sicherungen');
+    const put = async (name, text) => {
+      const writable = await (await dir.getFileHandle(name, { create: true })).createWritable();
+      await writable.write(text);
+      await writable.close();
+    };
+    for (let day = 1; day <= 16; day++) await put('boite-a-oublis_auto_2026-01-' + String(day).padStart(2, '0') + '.json', '{}');
+    await put('notizen.txt', 'gehört nicht der App');
+    await put('boite-a-oublis_2026-01-01_0900.json', 'von Hand exportiert');
+    await put('boite-a-oublis_auto_kopie.json', 'sieht nur ähnlich aus');
+  });
+  await page.evaluate(() => BAO.autoBackup.writeNow());
+  const kept = await folder();
+  const own = kept.filter((name) => /^boite-a-oublis_auto_\d{4}-\d{2}-\d{2}\.json$/.test(name));
+  check('ältere Tagesdateien werden entfernt, die jüngsten 14 bleiben',
+    own.length === 14 && own[0] === 'boite-a-oublis_auto_2026-01-04.json' && own[13] === todaysFile, own.join(' '));
+  check('was die App nicht selbst so benannt hat, bleibt unberührt',
+    kept.includes('notizen.txt') && kept.includes('boite-a-oublis_2026-01-01_0900.json') && kept.includes('boite-a-oublis_auto_kopie.json'),
+    kept.join(' '));
+
+  // --- Neustart: Der Ordner ist gemerkt ---------------------------------------------------
+  await addTerm(page, 'kurz vor dem Schließen', true);
+  await page.reload();
+  await appReady(page);
+  await page.waitForFunction(() => BAO.autoBackup.info().folder);
+  check('nach dem Neustart kennt die App den Ordner noch', (await auto()).permission === 'granted' && (await auto()).folder === 'Sicherungen');
+  await page.waitForFunction(() => !BAO.backup.status(BAO.store.getState()).dirty, null, { timeout: 9000 });
+  check('was vor dem Schließen noch offen war, schreibt sie kurz nach dem Start',
+    JSON.parse(await readFile(todaysFile)).data.lexemes.some((entry) => entry.term === 'kurz vor dem Schließen'));
+
+  // --- Neustart ohne Freigabe ---------------------------------------------------------------
+  await page.evaluate(() => sessionStorage.setItem('test.freigabe', 'fehlt'));
+  await page.reload();
+  await appReady(page);
+  await page.waitForFunction(() => BAO.autoBackup.info().permission === 'prompt');
+  await page.waitForTimeout(200);
+  check('fehlt nach dem Neustart die Freigabe, sagt die App das: Meldung und Fußzeile',
+    /braucht der Ordner wieder die Freigabe/.test(await toasts()) && (await foot()).text === 'Ordner für die Sicherung freigeben'
+    && (await foot()).state === 'due', JSON.stringify(await foot()) + ' ' + await toasts());
+  const before = await readFile(todaysFile);
+  await page.evaluate(() => { BAO.autoBackup.timing.delay = 150; });
+  await addTerm(page, 'ohne Freigabe', true);
+  await page.waitForTimeout(700);
+  check('ohne Freigabe schreibt sie nichts – und hält den Bestand nicht für gesichert',
+    await readFile(todaysFile) === before && await page.evaluate(() => BAO.backup.status(BAO.store.getState()).dirty));
+  await page.evaluate(() => BAO.app.go('daten'));
+  await page.waitForTimeout(350);
+  check('die Datenansicht bietet an, den Ordner wieder freizugeben',
+    await blockState() === 'prompt' && await page.locator('.autobackup button:has-text("Ordner wieder freigeben")').count() === 1);
+  await page.click('[data-action="backup-now"]');
+  await page.waitForFunction(() => !BAO.backup.status(BAO.store.getState()).dirty, null, { timeout: 5000 });
+  await page.waitForTimeout(200);
+  check('ein Klick auf die Fußzeile holt die Freigabe zurück und schreibt',
+    (await auto()).permission === 'granted' && JSON.parse(await readFile(todaysFile)).data.lexemes.some((entry) => entry.term === 'ohne Freigabe')
+    && await blockState() === 'granted' && !/braucht der Ordner wieder/.test(await toasts()) && /geschrieben/.test(await toasts()),
+    await toasts());
+
+  // --- Fehler beim Schreiben ----------------------------------------------------------------
+  await page.evaluate(() => { sessionStorage.setItem('test.fehler', 'NotFoundError'); BAO.autoBackup.timing.delay = 150; });
+  await addTerm(page, 'Ordner fehlt', true);
+  await page.waitForFunction(() => BAO.autoBackup.info().error, null, { timeout: 5000 });
+  await page.waitForTimeout(600);
+  const failed = await auto();
+  check('ist der Ordner nicht mehr da, steht das in Fußzeile und Datenansicht – der Bestand bleibt „ungesichert“',
+    /nicht mehr da/.test(failed.error) && failed.permission === 'granted' && await blockState() === 'error'
+    && (await foot()).text === 'Sicherung in den Ordner gescheitert'
+    && await page.evaluate(() => BAO.backup.status(BAO.store.getState()).dirty), JSON.stringify(failed));
+  await page.evaluate(() => sessionStorage.removeItem('test.fehler'));
+  await page.click('.autobackup button:has-text("Noch einmal versuchen")');
+  await page.waitForFunction(() => !BAO.autoBackup.info().error && !BAO.backup.status(BAO.store.getState()).dirty, null, { timeout: 5000 });
+  check('„Noch einmal versuchen“ schreibt, sobald der Ordner wieder da ist',
+    JSON.parse(await readFile(todaysFile)).data.lexemes.some((entry) => entry.term === 'Ordner fehlt') && await blockState() === 'granted');
+  await page.evaluate(() => sessionStorage.setItem('test.fehler', 'NotAllowedError'));
+  await addTerm(page, 'Freigabe eingezogen', true);
+  await page.waitForFunction(() => BAO.autoBackup.info().permission === 'prompt', null, { timeout: 5000 });
+  check('zieht der Browser die Freigabe im Betrieb ein, fragt die App wieder danach',
+    (await foot()).text === 'Ordner für die Sicherung freigeben');
+  await page.evaluate(() => sessionStorage.removeItem('test.fehler'));
+  await page.keyboard.press('Control+s');
+  await page.waitForFunction(() => !BAO.backup.status(BAO.store.getState()).dirty, null, { timeout: 5000 });
+  check('Strg + S holt sie zurück und schreibt in den Ordner statt in den Download-Ordner',
+    (await auto()).permission === 'granted' && downloads.length === 0
+    && JSON.parse(await readFile(todaysFile)).data.lexemes.some((entry) => entry.term === 'Freigabe eingezogen'), downloads.join(', '));
+
+  // --- Angehaltener Bestand: nichts überschreiben --------------------------------------------
+  const good = await readFile(todaysFile);
+  await page.evaluate((key) => {
+    BAO.store.flush();
+    const data = JSON.parse(localStorage.getItem(key));
+    data.schemaVersion = 99;
+    localStorage.setItem(key, JSON.stringify(data));
+  }, STATE_KEY);
+  await page.reload();
+  await appReady(page);
+  await page.waitForFunction(() => BAO.autoBackup.info().folder);
+  await page.click('.modal__foot button:has-text("Verstanden, nur ansehen")');
+  await page.evaluate(() => { BAO.autoBackup.timing.delay = 150; });
+  await addTerm(page, 'nur angesehen', false);
+  await page.waitForTimeout(700);
+  const held = await page.evaluate(() => BAO.autoBackup.writeNow());
+  check('solange der Bestand angehalten ist, bleibt die Datei im Ordner, wie sie war',
+    held.reason === 'hold' && await readFile(todaysFile) === good, JSON.stringify(held));
+  await page.keyboard.press('Control+s');
+  await page.waitForTimeout(400);
+  check('Strg + S gibt dann eine Datei in die Hand, statt in den Ordner zu schreiben',
+    downloads.length === 1 && await readFile(todaysFile) === good, downloads.join(', '));
+  await page.evaluate((key) => {
+    const data = JSON.parse(localStorage.getItem(key));
+    data.schemaVersion = BAO.schema.SCHEMA_VERSION;
+    localStorage.setItem(key, JSON.stringify(data));
+  }, STATE_KEY);
+  await page.reload();
+  await appReady(page);
+  await page.waitForFunction(() => BAO.autoBackup.info().folder);
+
+  // --- Abschalten -------------------------------------------------------------------------------
+  await page.evaluate(() => BAO.app.go('daten'));
+  await page.waitForTimeout(350);
+  await page.click('.autobackup button:has-text("Nicht mehr von selbst sichern")');
+  await page.waitForFunction(() => !BAO.autoBackup.info().folder);
+  await page.waitForTimeout(200);
+  const filesAfter = await folder();
+  await page.reload();
+  await appReady(page);
+  await page.waitForTimeout(400);
+  check('„Nicht mehr von selbst sichern“ vergisst den Ordner, die Dateien bleiben liegen',
+    (await auto()).folder === '' && (await auto()).permission === 'none' && filesAfter.includes(todaysFile)
+    && (await folder()).length === filesAfter.length);
+
+  check('keine Fehler bei der Sicherung in den Ordner', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+  await new Promise((done) => server.close(done));
 }
 
 /* ==========================================================================
@@ -4241,6 +4548,7 @@ const PARTS = [
   ['14j', checkGenderByLanguage],
   ['14k', checkCsvImport],
   ['14l', checkAccessibility],
+  ['14m', checkAutoBackup],
   ['15', checkPortable]
 ];
 
