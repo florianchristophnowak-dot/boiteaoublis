@@ -1741,6 +1741,7 @@ async function checkAutoBackup(browser) {
   const base = 'http://127.0.0.1:' + server.address().port + '/';
   const context = await browser.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
   await context.addInitScript(() => {
+    if (typeof FileSystemHandle === 'undefined') return;      // die leere Seite vor dem ersten Laden
     window.showDirectoryPicker = async () =>
       (await navigator.storage.getDirectory()).getDirectoryHandle('Sicherungen', { create: true });
     // „Nach dem Neustart des Browsers“: Die Freigabe fehlt, bis sie neu erteilt wird.
@@ -4566,7 +4567,18 @@ async function run() {
   }
 
   await mkdir(shotDir, { recursive: true });
-  const browser = await playwright.chromium.launch();
+  // Geprüft wird im vollständigen Chromium (Kanal „chromium“, ohne Fenster) – dem Browser, der auch
+  // in Chrome und Edge steckt. Die abgespeckte „Headless Shell“, die Playwright sonst nimmt, kann
+  // weniger: Einen gemerkten Ordnerverweis etwa liest sie nicht zurück, die Seite bricht dabei ab.
+  // Ein anderes Chromium prüfen: BAO_CHROMIUM=/pfad/zu/chrome, bei Bedarf BAO_CHROMIUM_ARGS="--no-sandbox".
+  const launch = { channel: 'chromium' };
+  if (process.env.BAO_CHROMIUM) {
+    delete launch.channel;
+    launch.executablePath = process.env.BAO_CHROMIUM;
+  }
+  if (process.env.BAO_CHROMIUM_ARGS) launch.args = process.env.BAO_CHROMIUM_ARGS.split(/\s+/).filter(Boolean);
+  const browser = await playwright.chromium.launch(launch);
+  console.log('Browser: Chromium ' + browser.version());
   for (const [id, part] of PARTS) {
     if (!wanted.length || wanted.includes(id)) await part(browser);
   }

@@ -31,8 +31,9 @@ jobs:
       - name: Playwright nach der Sperrdatei einrichten
         run: npm ci
 
+      # Das vollständige Chromium, nicht die abgespeckte „Headless Shell“ (siehe tests/e2e.mjs).
       - name: Chromium für die Browsertests einrichten
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps --no-shell chromium
 
       - name: Selbstprüfung (Dateien, Syntax, Versionsnummer, Einzeldatei)
         run: npm run check
