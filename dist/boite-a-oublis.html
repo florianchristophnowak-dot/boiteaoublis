@@ -1,6 +1,6 @@
 <!--
-  Boîte à Oublis 1.2.0 – © Florian Nowak
-  Erzeugt am 2026-12-23T17:35:57.427Z aus app/index.html.
+  Boîte à Oublis 1.3.0 – © Florian Nowak
+  Erzeugt aus app/index.html (npm run build).
   Diese Datei ist vollständig eigenständig: einfach im Browser öffnen.
 -->
 <!doctype html>
@@ -60,13 +60,14 @@
   --surface-sunken: #efeae3;
   --ink: #1a1f28;
   --ink-2: #3c4553;
-  --muted: #6b7382;
+  --muted: #616976;          /* mindestens 4,5 : 1 auf allen hellen Flächen */
   --line: #e0d9d0;
   --line-strong: #cdc3b7;
 
   --brand: #1f4f6b;
   --brand-ink: #16394d;
   --brand-soft: #e3edf3;
+  --on-brand: #fff;          /* Schrift auf --brand, --danger und --ok */
   --accent: #c26240;
   --accent-soft: #f8e9e2;
 
@@ -81,11 +82,11 @@
   --st-new-soft: #e2f2ec;
   --st-active: #2464a8;
   --st-active-soft: #e5eefa;
-  --st-revisit: #9a6512;
+  --st-revisit: #936011;
   --st-revisit-soft: #f8eeda;
   --st-core: #5c4a99;
   --st-core-soft: #ece8f8;
-  --st-archived: #6b7382;
+  --st-archived: #616976;
   --st-archived-soft: #eceae7;
 
   /* --- Genus des Artikels (gleiche Bedeutung wie in der Projektion) */
@@ -114,6 +115,7 @@
   --brand: #7fb8d8;
   --brand-ink: #a9d2ea;
   --brand-soft: #1d2c37;
+  --on-brand: #10171d;       /* die kräftigen Töne sind hier hell – die Schrift darauf dunkel */
   --accent: #e2916d;
   --accent-soft: #33241d;
 
@@ -157,6 +159,7 @@
     --brand: #7fb8d8;
     --brand-ink: #a9d2ea;
     --brand-soft: #1d2c37;
+    --on-brand: #10171d;
     --accent: #e2916d;
     --accent-soft: #33241d;
     --focus: #63b3ed;
@@ -247,10 +250,7 @@ a { color: var(--brand); }
 .btn:active { transform: translateY(1px); }
 .btn[disabled], .btn[aria-disabled="true"] { opacity: .45; pointer-events: none; }
 
-.btn--primary { background: var(--brand); border-color: var(--brand); color: #fff; }
-:root[data-theme="dark"] .btn--primary,
-:root[data-theme="auto"] .btn--primary { color: #10171d; }
-@media (prefers-color-scheme: light) { :root[data-theme="auto"] .btn--primary { color: #fff; } }
+.btn--primary { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
 .btn--primary:hover { background: var(--brand-ink); border-color: var(--brand-ink); }
 
 .btn--ghost { background: transparent; border-color: transparent; color: var(--ink-2); }
@@ -258,20 +258,16 @@ a { color: var(--brand); }
 .btn--danger { border-color: var(--danger); color: var(--danger); background: transparent; }
 .btn--danger:hover { background: var(--danger-soft); }
 .btn--sm { min-height: 30px; padding: 0 var(--sp-2); font-size: var(--fs-sm); border-radius: var(--r-sm); }
-.btn--icon { padding: 0; width: var(--hit); }
+/* Ein Knopf, der nur ein Zeichen trägt, behält seine Breite – auch wenn die
+   Zeile eng wird. Sonst schrumpft er auf die Breite des Zeichens. */
+.btn--icon { padding: 0; width: var(--hit); flex: none; }
 .btn--icon.btn--sm { width: 30px; }
 .btn--wide { width: 100%; }
-
-/* Mit dem Finger bedient (Tablet, interaktive Tafel): Kleine Knöpfe und
-   Kästchen bekommen eine Trefferfläche, die man nicht verfehlt. */
-@media (pointer: coarse) {
-  .btn--sm { min-height: 36px; padding: 0 var(--sp-3); }
-  .btn--icon.btn--sm { width: 38px; padding: 0; }
-  input[type="checkbox"], input[type="radio"] { width: 20px; height: 20px; }
-}
+/* Die Maße für die Bedienung mit dem Finger stehen in touch.css. */
 .btn[aria-pressed="true"] { background: var(--brand-soft); border-color: var(--brand); color: var(--brand-ink); }
 
-.ico { font-size: 1.05em; line-height: 1; }
+/* Symbole sind gezeichnet, keine Schriftzeichen: Sie sehen auf jedem Gerät gleich aus. */
+.ico { flex: none; display: block; }
 .kbd, kbd {
   font-family: var(--font-mono); font-size: .68rem; color: var(--muted);
   border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px;
@@ -280,7 +276,7 @@ a { color: var(--brand); }
 
 /* --- Formularelemente --------------------------------------------------- */
 .field { display: flex; flex-direction: column; gap: var(--sp-1); min-width: 0; }
-.field > label, .label {
+.field > label, .field__head > label, .label {
   font-size: var(--fs-sm); font-weight: 600; color: var(--ink-2);
 }
 .field .hint { font-size: var(--fs-xs); color: var(--muted); }
@@ -370,8 +366,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
   box-shadow: var(--shadow-2); font-size: var(--fs-sm);
   animation: toast-in .16s ease-out;
 }
-.toast--danger { background: var(--danger); color: #fff; }
-.toast--ok { background: var(--ok); color: #fff; }
+.toast--danger { background: var(--danger); color: var(--on-brand); }
+.toast--ok { background: var(--ok); color: var(--on-brand); }
 .toast__text { flex: 1 1 auto; }
 .toast .btn {
   background: transparent; border-color: currentColor; color: inherit;
@@ -411,6 +407,15 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 }
 .modal__guard-text { flex: 1 1 16rem; }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
+
+/* --- Ebenen im Vollbild ---------------------------------------------------
+   Meldungen, Dialoge und die Schnellsuche ziehen mit in ein Vollbild-Element
+   (siehe js/ui/layers.js). Das Whiteboard schaltet die Textauswahl ab – in
+   diesen Ebenen gilt sie wieder, sonst ließe sich in manchen Browsern nicht
+   in die Felder tippen. */
+:fullscreen > .toast-root, :fullscreen > .modal-root, :fullscreen > .palette-root {
+  -webkit-user-select: text; user-select: text;
+}
 
 /* --- Formular-Raster ---------------------------------------------------- */
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-3); }
@@ -461,11 +466,14 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .topbar__brand { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
 .brand__mark { color: var(--brand); display: flex; }
 .brand__text { display: flex; flex-direction: column; line-height: 1.15; min-width: 0; }
-.brand__text strong { font-family: var(--font-display); font-size: var(--fs-lg); letter-spacing: -.01em; }
+.brand__text strong { font-family: var(--font-display); font-size: var(--fs-lg); letter-spacing: -.01em; white-space: nowrap; }
 .brand__text small { color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .topbar__context { display: flex; align-items: center; gap: var(--sp-2); flex: 1 1 auto; min-width: 0; }
-.topbar__actions { display: flex; align-items: center; gap: var(--sp-1); }
+/* Wird die Kopfzeile eng, kürzt sich der Name der Reihe – über die Auswahl
+   von Fach und Lerngruppe schiebt er sich nicht. */
+.topbar__context .chip { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.topbar__actions { display: flex; align-items: center; gap: var(--sp-1); flex: none; }
 .topbar__actions .kbd { margin-left: 2px; }
 
 .ctx-select {
@@ -477,7 +485,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .ctx-select__label { font-size: var(--fs-xs); color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
 .ctx-select select {
   border: none; background: transparent; min-height: 30px; padding: 0 26px 0 4px;
-  font-weight: 600; width: auto; max-width: 26ch;
+  font-weight: 600; width: auto; max-width: 26ch; min-width: 0; flex: 0 1 auto; text-overflow: ellipsis;
   background-position: calc(100% - 12px) 50%, calc(100% - 7px) 50%;
 }
 .ctx-select select:focus-visible { outline-offset: 0; }
@@ -487,10 +495,15 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
   background: var(--subject-soft); color: var(--subject-color);
 }
 
-@media (max-width: 1080px) {
-  .btn__label { display: none; }
+/* Auf dem Laptop mit 1280 Bildpunkten Breite wird es in der Kopfzeile eng:
+   Erst fallen die Wörter „Fach“ und „Lerngruppe“ und der Tastenhinweis weg,
+   darunter auch die Beschriftungen der Knöpfe. */
+@media (max-width: 1320px) {
   .topbar__actions .kbd { display: none; }
   .ctx-select__label { display: none; }
+}
+@media (max-width: 1140px) {
+  .btn__label { display: none; }
 }
 
 /* --- Bleibende Meldung zum Speicher ---------------------------------------
@@ -623,6 +636,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .appfoot[data-storage="error"] .appfoot__right::before { background: var(--danger); }
 
 /* --- Schnellsuche (Befehlspalette) -------------------------------------- */
+.palette-root:empty { display: none; }
 .palette-backdrop {
   position: fixed; inset: 0; z-index: 85; background: rgba(16, 20, 27, .38);
   display: flex; justify-content: center; padding-top: 12vh;
@@ -686,13 +700,13 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .tile--add:hover { color: var(--brand); border-color: var(--brand); }
 
 .fav {
-  background: none; border: 0; cursor: pointer; color: var(--line-strong);
+  background: none; border: 0; cursor: pointer; color: var(--muted);
   font-size: 1.15rem; line-height: 1; padding: 2px; border-radius: var(--r-sm);
 }
 .fav[aria-pressed="true"] { color: var(--st-revisit); }
 
 /* --- Startansicht ------------------------------------------------------- */
-.dash { display: grid; gap: var(--sp-5); }
+.dash { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-5); }
 .dash__hero {
   display: flex; gap: var(--sp-5); align-items: center; flex-wrap: wrap;
   padding: var(--sp-5); border-radius: var(--r-lg);
@@ -707,7 +721,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .stat__value { font-family: var(--font-display); font-size: var(--fs-2xl); font-weight: 650; line-height: 1; }
 .stat__label { font-size: var(--fs-xs); color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 
-.section { display: grid; gap: var(--sp-3); }
+.section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-3); }
 .section__head { display: flex; align-items: baseline; gap: var(--sp-3); flex-wrap: wrap; }
 .section__head h2 { font-size: var(--fs-xl); }
 .section__head .sub { color: var(--muted); font-size: var(--fs-sm); }
@@ -789,10 +803,10 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 /* --- Satzanfänge -------------------------------------------------------- */
 .func-group { margin-bottom: var(--sp-5); }
 .func-group__head {
-  display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-2);
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); margin-bottom: var(--sp-2);
   padding-bottom: var(--sp-2); border-bottom: 2px solid var(--line);
 }
-.func-group__head h3 { font-size: var(--fs-lg); }
+.func-group__head h2 { font-size: var(--fs-lg); }
 .func-group__head .spacer { flex: 1 1 auto; }
 .starter {
   display: flex; align-items: center; gap: var(--sp-3);
@@ -818,7 +832,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 
 /* --- Wortbank-Editor ---------------------------------------------------- */
 .bank-editor { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--sp-4); align-items: start; }
-@media (max-width: 1100px) { .bank-editor { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .bank-editor { grid-template-columns: minmax(0, 1fr); } }
 
 .bank-sections { display: flex; flex-direction: column; gap: var(--sp-3); }
 .bsection {
@@ -849,6 +863,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .bitem__actions { display: flex; gap: 2px; opacity: .4; }
 .bitem:hover .bitem__actions { opacity: 1; }
 
+.picker .card__head h2 { font-size: var(--fs-lg); }
 .picker { position: sticky; top: var(--sp-4); display: flex; flex-direction: column;
   max-height: calc(100vh - var(--topbar-h) - var(--foot-h) - var(--sp-6)); }
 .picker__list { overflow: auto; padding: var(--sp-2); display: flex; flex-direction: column; gap: 4px; }
@@ -863,7 +878,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 
 /* --- Vorführ-/Steuerungsansicht ----------------------------------------- */
 .present { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: var(--sp-4); align-items: start; }
-@media (max-width: 1100px) { .present { grid-template-columns: 1fr; } }
+@media (max-width: 1100px) { .present { grid-template-columns: minmax(0, 1fr); } }
 
 .stage-preview {
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg);
@@ -876,8 +891,8 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 
 .ctrl-panel { display: flex; flex-direction: column; gap: var(--sp-3); }
 .ctrl-card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--sp-3); }
-.ctrl-card h3 { font-size: var(--fs-md); margin-bottom: var(--sp-2); display: flex; align-items: center; gap: var(--sp-2); }
-.ctrl-card h3 .spacer { flex: 1 1 auto; }
+.ctrl-card h2 { font-size: var(--fs-md); margin-bottom: var(--sp-2); display: flex; align-items: center; gap: var(--sp-2); }
+.ctrl-card h2 .spacer { flex: 1 1 auto; }
 
 .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-1); }
 .level-btn {
@@ -933,18 +948,30 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .live-item__text { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 /* --- Verwaltung --------------------------------------------------------- */
+/* Farbwahl im Fach-Dialog: Die gewählte Farbe trägt Ring und Haken –
+   erkennbar auch ohne Farbensehen. */
+.color-swatch, .color-swatch[aria-pressed="true"] { color: #fff; font-weight: 700; }
+.color-swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--ink); }
+.color-swatch[aria-pressed="true"]::after { content: "✓"; }
+
 .tree { display: flex; flex-direction: column; gap: var(--sp-3); }
 .tree__subject { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); overflow: hidden; }
+/* Der Kopf eines Fachs trägt dessen helle Farbe – im hellen wie im dunklen
+   Thema. Die Schrift darauf ist deshalb immer dunkel, gleich welches Thema gilt. */
 .tree__subjectHead {
   display: flex; align-items: center; gap: var(--sp-3); padding: var(--sp-3) var(--sp-4);
-  border-bottom: 1px solid var(--line); background: var(--subject-soft);
+  border-bottom: 1px solid var(--line); background: var(--subject-soft); color: #1b2230;
 }
 .tree__subjectHead h2 { font-size: var(--fs-lg); color: var(--subject-color); }
+.tree__subjectHead .hint { color: #4d5563; }
+.tree__subjectHead .btn--ghost { color: #39414e; }
+.tree__subjectHead .btn--ghost:hover { background: rgba(16, 20, 26, .08); }
 .tree__groups { padding: var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-2); }
 .grp {
   border: 1px solid var(--line); border-radius: var(--r-md); padding: var(--sp-3); background: var(--surface-2);
 }
-.grp__head { display: flex; align-items: center; gap: var(--sp-3); flex-wrap: wrap; }
+.grp__head { display: flex; align-items: center; gap: var(--sp-2) var(--sp-3); flex-wrap: wrap; }
+.grp__actions { display: flex; align-items: center; gap: var(--sp-2); margin-left: auto; flex-wrap: wrap; }
 .grp__name { font-family: var(--font-display); font-weight: 650; font-size: var(--fs-lg); }
 .grp__units { display: flex; flex-direction: column; gap: 4px; margin-top: var(--sp-3); padding-left: var(--sp-3);
   border-left: 2px solid var(--line); }
@@ -956,13 +983,18 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--brand); width:
 .timeline__year { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--ink-2); min-width: 9ch; }
 
 /* --- Daten -------------------------------------------------------------- */
+/* Sicherung von selbst in einen Ordner: ein eigener Absatz in der Karte */
+.autobackup { display: flex; flex-direction: column; gap: var(--sp-2); padding-top: var(--sp-3); border-top: 1px dashed var(--line); }
+.autobackup .hint { margin: 0; font-size: var(--fs-sm); color: var(--muted); }
+.autobackup .row { flex-wrap: wrap; }
+
 .data-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: var(--sp-4); align-items: start; }
 .dropzone {
   border: 2px dashed var(--line-strong); border-radius: var(--r-lg); padding: var(--sp-5);
   text-align: center; color: var(--muted); background: var(--surface-2);
 }
 .dropzone.is-over { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); }
-.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px var(--sp-4); font-size: var(--fs-sm); }
+.kv { display: grid; grid-template-columns: max-content 1fr; gap: 4px var(--sp-4); font-size: var(--fs-sm); margin: 0; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; }
 .import-preview { display: flex; flex-direction: column; gap: var(--sp-2); font-size: var(--fs-sm); }
@@ -989,8 +1021,6 @@ table.mini tr:last-child td { border-bottom: 0; }
 .tag-input .chip button { border: 0; background: none; cursor: pointer; color: inherit; padding: 0 0 0 2px; font-size: 1rem; line-height: 1; }
 
 /* --- Virtuelle IPA-Tastatur ---------------------------------------------- */
-.ipa-field > label { display: flex; align-items: center; gap: var(--sp-2); }
-.ipa-field > label .btn { margin-left: auto; font-weight: 550; }
 .ipa-field input {
   font-family: "Segoe UI", "DejaVu Sans", "Charis SIL", "Doulos SIL", system-ui, sans-serif;
   font-size: var(--fs-lg);
@@ -1007,9 +1037,8 @@ table.mini tr:last-child td { border-bottom: 0; }
 }
 .ipa-board__tabs { display: flex; gap: 4px; flex-wrap: wrap; }
 .ipa-board__tabs .btn[aria-selected="true"] {
-  background: var(--brand); border-color: var(--brand); color: #fff;
+  background: var(--brand); border-color: var(--brand); color: var(--on-brand);
 }
-:root[data-theme="dark"] .ipa-board__tabs .btn[aria-selected="true"] { color: #10171d; }
 
 .ipa-board__groups { display: flex; flex-direction: column; gap: var(--sp-2); }
 .ipa-group__label {
@@ -1041,10 +1070,8 @@ table.mini tr:last-child td { border-bottom: 0; }
 }
 
 /* Feld mit Knopf in der Beschriftungszeile (Leerstelle, IPA-Tastatur …) */
-.field--action > label,
-.ipa-field > label { display: flex; align-items: center; gap: var(--sp-2); }
-.field--action > label .btn,
-.ipa-field > label .btn { margin-left: auto; font-weight: 550; }
+.field__head { display: flex; align-items: center; gap: var(--sp-2); }
+.field__head .btn { margin-left: auto; font-weight: 550; }
 
 /* --- Bedienung ohne Maus -------------------------------------------------- */
 /* Ohne Maus gibt es kein „Darüberfahren“: Die Aktionen der Zeilen sind dann
@@ -1057,6 +1084,11 @@ table.mini tr:last-child td { border-bottom: 0; }
 @media (max-width: 640px) {
   .toolbar { position: static; }
   .toolbar input[type="search"] { min-width: 0; }
+  /* Zeilen brechen um, statt über den Rand zu laufen. */
+  .tree__subjectHead, .unit-row, .bitem { flex-wrap: wrap; }
+  .bitem__kind { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dash__heroActions .btn { white-space: normal; text-align: left; padding-top: 6px; padding-bottom: 6px; max-width: 100%; }
+  .func-group__head .hint { flex: 1 1 100%; }
 }
 
   </style>
@@ -1182,7 +1214,7 @@ table.mini tr:last-child td { border-bottom: 0; }
   font: inherit; padding: 0;
 }
 .wb-tool:hover { background: var(--surface-sunken); color: var(--ink); }
-.wb-tool[aria-pressed="true"] { background: var(--brand); color: #fff; }
+.wb-tool[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
 .wb-tool:disabled { opacity: .4; cursor: default; }
 .wb-tool:disabled:hover { background: transparent; color: var(--ink-2); }
 .wb-tools__sep { height: 1px; background: var(--line); margin: 3px 4px; }
@@ -1230,10 +1262,23 @@ table.mini tr:last-child td { border-bottom: 0; }
 }
 .wb-seg button + button { border-left: 1px solid var(--line); }
 .wb-seg button:hover { background: var(--surface-2); }
-.wb-seg button[aria-pressed="true"] { background: var(--brand); color: #fff; }
+.wb-seg button[aria-pressed="true"] { background: var(--brand); color: var(--on-brand); }
+
+/* Unterer Rand: links der Hinweis, rechts der Zoom. Die Zeile selbst fängt
+   nichts ab – geschrieben wird auch zwischen den beiden Leisten. */
+.wb-bottom {
+  position: absolute; left: var(--sp-3); right: var(--sp-3); bottom: var(--sp-3); z-index: 2;
+  /* wrap-reverse: Wird es eng, rückt der Zoom über den Hinweis – die
+     Querachse läuft dabei von unten nach oben, „flex-start“ ist also unten. */
+  display: flex; flex-wrap: wrap-reverse; align-items: flex-start; justify-content: space-between;
+  gap: var(--sp-2) var(--sp-3); pointer-events: none;
+  container-type: inline-size;
+}
+.wb-bottom > * { pointer-events: auto; }
+.wb-bottom .wb-zoom, .wb-bottom .wb-hint { position: static; }
 
 .wb-zoom {
-  right: var(--sp-3); bottom: var(--sp-3); display: flex; align-items: center; gap: 2px;
+  display: flex; align-items: center; gap: 2px; margin-left: auto; flex: none;
   padding: 4px; border-radius: var(--r-md);
 }
 .wb-zoom button {
@@ -1245,20 +1290,38 @@ table.mini tr:last-child td { border-bottom: 0; }
 .wb-zoom__level { min-width: 56px; text-align: center; font-variant-numeric: tabular-nums; }
 
 .wb-hint {
-  left: var(--sp-3); bottom: var(--sp-3); display: flex; align-items: center; gap: var(--sp-3);
+  display: flex; align-items: center; gap: var(--sp-3); min-width: 0; flex: 0 1 auto;
   font-size: var(--fs-xs); color: var(--muted); border-radius: var(--r-pill); padding: 5px 12px;
   box-shadow: var(--shadow-1);
 }
-.wb-hint label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--ink-2); }
+.wb-hint span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-hint label {
+  display: inline-flex; align-items: center; gap: 5px; cursor: pointer; color: var(--ink-2);
+  flex: none; white-space: nowrap;
+}
 .wb-hint input { margin: 0; }
 
+/* Maßgeblich ist die Breite der Schreibfläche, nicht die des Fensters: Mit
+   aufgeklappter Seitenleiste ist sie auch am großen Bildschirm schmal. */
+@container (max-width: 820px) {
+  .wb-hint span { display: none; }
+}
+@container (max-width: 500px) {
+  .wb-zoom .wb-zoom__fit, .wb-zoom .wb-zoom__reset { display: none; }
+}
+
 @media (max-width: 760px) {
-  .wb-tools { flex-direction: row; top: var(--sp-2); left: var(--sp-2); }
+  /* Passt die Reihe der Werkzeuge nicht in die Breite, lässt sie sich
+     seitlich schieben – abgeschnitten wird keines. */
+  .wb-tools {
+    flex-direction: row; top: var(--sp-2); left: var(--sp-2);
+    max-width: calc(100% - var(--sp-2) * 2); overflow-x: auto; overscroll-behavior: contain;
+  }
+  .wb-tool { flex: none; }
   .wb-tool { width: 36px; height: 36px; }
   .wb-tools__sep { width: 1px; height: auto; margin: 4px 3px; }
   .wb-options { top: 58px; left: var(--sp-2); right: var(--sp-2); max-width: none; }
-  .wb-hint span { display: none; }
-  .wb-zoom__fit, .wb-zoom__reset { display: none; }
+  .wb-bottom { left: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); }
 }
 
 /* --- Übersicht: Kacheln mit Vorschau -------------------------------------- */
@@ -1309,6 +1372,55 @@ table.mini tr:last-child td { border-bottom: 0; }
    Kurzmeldungen der Lehreransicht unsichtbar – die Lernenden sollen nur die
    sprachlichen Hilfen sehen. Dialoge bleiben bewusst bedienbar. */
 body[data-projecting="true"] .toast-root { display: none; }
+
+  </style>
+  <style>
+/* styles/touch.css */
+/* ==========================================================================
+   Boîte à Oublis – Bedienung mit dem Finger
+   Gilt nur, wo der Finger das Hauptzeigegerät ist: Tablet, Convertible im
+   Tablet-Betrieb, interaktive Tafel ohne Maus. Schaltflächen und Felder
+   werden dort 44 px hoch, kleine Zeichen bekommen eine Fläche, die man
+   trifft. Mit Maus oder Trackpad ändert sich nichts.
+
+   Die Datei steht hinter allen anderen Bildschirm-Stilen, damit ihre Maße
+   gelten, ohne dass eine Regel verschärft werden muss.
+   ========================================================================== */
+@media (pointer: coarse) {
+  :root { --hit: 44px; --foot-h: 40px; }
+
+  .btn--sm { min-height: 40px; padding: 0 var(--sp-3); }
+  .btn--icon.btn--sm { width: 40px; padding: 0; }
+  .filterbar .btn { min-height: 40px; }
+  input[type="checkbox"], input[type="radio"] { width: 24px; height: 24px; }
+
+  .fav { min-width: 40px; min-height: 40px; }
+  .rail__item, .picker__item { min-height: 44px; }
+  .ctx-select select { min-height: 40px; }
+  .bulkbar select { min-height: 40px; }
+  .form-more summary { padding: 10px 0; }
+  .appfoot__backup { min-height: 32px; padding-left: var(--sp-3); padding-right: var(--sp-3); }
+
+  /* Schlagwörter: das Kreuz zum Entfernen und das Eingabefeld daneben */
+  .tag-input input { min-height: 36px; }
+  .tag-input .chip button, .chip--tag button { min-width: 32px; min-height: 32px; }
+
+  /* Whiteboard: Die Leisten liegen über der Schreibfläche und bleiben
+     deshalb kompakter als der Rest – geschrieben wird mit dem Stift. */
+  .wb-swatch { width: 32px; height: 32px; }
+  .wb-width { width: 40px; height: 36px; }
+  .wb-stamp { width: 44px; height: 38px; }
+  .wb-ustyle { width: 48px; height: 36px; }
+  .wb-seg button { min-height: 36px; padding: 4px 12px; }
+  .wb-options .btn--sm { min-height: 36px; }
+  .wb-zoom button { min-width: 40px; height: 40px; }
+}
+
+/* Die Werkzeugleiste am linken Rand wächst nur dort, wo sie senkrecht steht. */
+@media (pointer: coarse) and (min-width: 761px) {
+  .wb-tool { width: 44px; height: 44px; }
+  .wb-options { left: 70px; }
+}
 
   </style>
   <style>
@@ -1449,17 +1561,17 @@ body[data-projecting="true"] .toast-root { display: none; }
 
       <div class="topbar__actions">
         <button class="btn btn--ghost" type="button" data-action="open-search" title="Schnellsuche (Strg + K)">
-          <span class="ico" aria-hidden="true">⌕</span><span class="btn__label">Suchen</span>
+          <svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M11 18.5a7.5 7.5 0 1 1 0-15 7.5 7.5 0 0 1 0 15zM20.5 20.5l-4.2-4.2"/></svg><span class="btn__label">Suchen</span>
           <kbd class="kbd">Strg K</kbd>
         </button>
         <button class="btn btn--ghost" type="button" data-action="open-live" title="Live-Hilfe (Strg + L)">
-          <span class="ico" aria-hidden="true">✎</span><span class="btn__label">Live-Hilfe</span>
+          <svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 20l4.2-1.1L18.5 8.6a2.2 2.2 0 0 0-3.1-3.1L5.1 15.8zM13.2 7.7l3.1 3.1"/></svg><span class="btn__label">Live-Hilfe</span>
         </button>
         <button class="btn btn--ghost" type="button" data-action="toggle-simple" title="Zwischen einfacher Grundform und vollständiger Ansicht wechseln">
-          <span class="ico" aria-hidden="true">◱</span><span class="btn__label">Ansicht</span>
+          <svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 5h16v14H4zM4 10h16M10 10v9"/></svg><span class="btn__label">Ansicht</span>
         </button>
         <button class="btn btn--ghost btn--icon" type="button" data-action="toggle-theme" title="Helligkeit umschalten" aria-label="Helligkeit umschalten">
-          <span class="ico" aria-hidden="true">◐</span>
+          <svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17z"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor"/></svg>
         </button>
       </div>
     </header>
@@ -1482,6 +1594,7 @@ body[data-projecting="true"] .toast-root { display: none; }
   </div>
 
   <div id="overlay-root" class="overlay-root"></div>
+  <div id="palette-root" class="palette-root"></div>
   <div id="modal-root" class="modal-root" aria-live="polite"></div>
   <div id="toast-root" class="toast-root" aria-live="polite" role="status"></div>
   <!-- Nimmt auf, was gedruckt wird (Wortlisten, Vokabeltests) – sonst leer. -->
@@ -2013,7 +2126,7 @@ body[data-projecting="true"] .toast-root { display: none; }
 
   var util = BAO.util;
 
-  var APP_VERSION = '1.2.0';
+  var APP_VERSION = '1.3.0';
   var SCHEMA_VERSION = 3;
   var EXPORT_KIND = 'boite-a-oublis.backup';
 
@@ -2099,6 +2212,7 @@ body[data-projecting="true"] .toast-root { display: none; }
       id: util.uid('sub'),
       name: 'Neues Fach',
       short: 'NEU',
+      lang: '',                  // Sprache der Einträge; leer = aus dem Namen erkannt (core/lang.js)
       color: '#1f4f6b',
       colorSoft: '#e3edf3',
       order: 0,
@@ -3676,6 +3790,217 @@ body[data-projecting="true"] .toast-root { display: none; }
 
   </script>
   <script>
+/* js/core/lang.js */
+/* ==========================================================================
+   Sprachen
+   Was die App über die Sprache eines Fachs weiß: ihr Kürzel (damit
+   Vorleseprogramme und die Rechtschreibprüfung des Browsers die Einträge
+   richtig behandeln) und ihre Artikel.
+
+   Artikel verraten das Genus – aber in jeder Sprache anders: „le“ ist im
+   Französischen maskulin, im Italienischen feminin Plural; „die“ ist im
+   Deutschen feminin oder Plural; „el agua“ ist trotz „el“ feminin. Deshalb
+   hat jede Sprache ihre eigene Tabelle, und der Formhinweis („f.“) hat das
+   letzte Wort.
+
+   Reine Logik ohne Oberfläche – lässt sich ohne Browser prüfen.
+   ========================================================================== */
+(function (BAO) {
+  'use strict';
+
+  var util = BAO.util;
+
+  /* Woran ein Name die Sprache verrät (klein, ohne Akzente und Umlaute – so,
+     wie util.fold sie liefert): stems sind Wortanfänge („franzos“ trifft
+     „Französisch“), words ganze Wörter – für Abkürzungen wie „Frz.“. */
+  var LANGUAGES = [
+    { code: 'fr', label: 'Französisch', stems: ['franzos', 'french', 'francais'], words: ['frz', 'franz'] },
+    { code: 'en', label: 'Englisch', stems: ['englisch', 'english', 'anglais'], words: ['engl'] },
+    { code: 'es', label: 'Spanisch', stems: ['spanisch', 'spanish', 'espanol', 'espagnol', 'kastil'], words: ['span'] },
+    { code: 'it', label: 'Italienisch', stems: ['italien', 'italian'], words: ['ital'] },
+    { code: 'pt', label: 'Portugiesisch', stems: ['portug'], words: [] },
+    { code: 'de', label: 'Deutsch', stems: ['deutsch', 'german', 'allemand'], words: ['daz', 'daf', 'dt'] },
+    { code: 'nl', label: 'Niederländisch', stems: ['niederl', 'nederl', 'holland'], words: [] },
+    { code: 'la', label: 'Latein', stems: ['latein', 'latin'], words: ['lat'] },
+    { code: 'ru', label: 'Russisch', stems: ['russisch', 'russian'], words: ['russ'] },
+    { code: 'pl', label: 'Polnisch', stems: ['polnisch', 'polish'], words: ['poln'] },
+    { code: 'tr', label: 'Türkisch', stems: ['turkisch', 'turkish', 'turkce'], words: ['turk'] }
+  ];
+
+  /* „Andere Sprache oder kein Sprachfach“ – das Kürzel der Norm für „unbestimmt“. */
+  var OTHER = 'und';
+
+  function labelOf(code) {
+    var found = LANGUAGES.filter(function (l) { return l.code === code; })[0];
+    return found ? found.label : '';
+  }
+
+  /** Sprache, die ein Name nahelegt (Fach oder Spaltenüberschrift) – oder '' ohne Anhaltspunkt. */
+  function guess(name) {
+    var words = util.fold(name).split(/[^a-z]+/).filter(Boolean);
+    for (var i = 0; i < LANGUAGES.length; i++) {
+      var language = LANGUAGES[i];
+      for (var w = 0; w < words.length; w++) {
+        if (language.words.indexOf(words[w]) >= 0) return language.code;
+        for (var s = 0; s < language.stems.length; s++) {
+          if (words[w].indexOf(language.stems[s]) === 0) return language.code;
+        }
+      }
+    }
+    return '';
+  }
+
+  /**
+   * Sprache eines Fachs: die ausdrücklich gewählte, sonst die aus dem Namen
+   * erkannte. '' heißt „unbekannt“, OTHER heißt „bewusst keine der Liste“.
+   */
+  function ofSubject(subject) {
+    if (!subject) return '';
+    if (typeof subject.lang === 'string' && subject.lang) return subject.lang;
+    return guess(subject.name);
+  }
+
+  /** Kürzel für das lang-Attribut – oder '' , wenn es nichts Verlässliches gibt. */
+  function attr(code) {
+    return code && code !== OTHER ? code : '';
+  }
+
+  /* --- Artikel und Genus ---------------------------------------------------- */
+
+  /* Je Sprache: Artikel -> Genus. Mehrdeutige Formen fehlen bewusst (l’, les,
+     des, ein, de …) – sie richten sich nach dem Formhinweis. Pluralformen, die
+     das Genus zeigen (los/las, i/gli/le), stehen dagegen drin. */
+  var ARTICLES = {
+    fr: { le: 'm', un: 'm', du: 'm', au: 'm', la: 'f', une: 'f' },
+    es: { el: 'm', un: 'm', los: 'm', unos: 'm', del: 'm', al: 'm', la: 'f', una: 'f', las: 'f', unas: 'f' },
+    it: { il: 'm', lo: 'm', un: 'm', uno: 'm', i: 'm', gli: 'm', la: 'f', una: 'f', "un'": 'f', le: 'f' },
+    pt: { o: 'm', um: 'm', os: 'm', uns: 'm', a: 'f', uma: 'f', as: 'f', umas: 'f' },
+    de: { der: 'm', die: 'f', das: 'n', eine: 'f' },
+    nl: { het: 'n' }
+  };
+
+  /* Ist die Sprache unbekannt, gilt die bisherige gemeinsame Tabelle. */
+  var ARTICLES_ANY = {
+    le: 'm', la: 'f', un: 'm', une: 'f',
+    el: 'm', lo: 'm', il: 'm', uno: 'm', una: 'f',
+    der: 'm', die: 'f', das: 'n', eine: 'f'
+  };
+
+  /* Artikel, die im Plural genauso lauten wie eine Einzahlform mit Genus:
+     „die Eltern“ ist nicht feminin. Mit einem Pluralhinweis zählen sie nicht. */
+  var PLURAL_TWINS = { de: { die: true }, '': { die: true } };
+
+  /* Spanische Feminina, die wegen ihres betonten a- im Singular „el“ und „un“
+     tragen: el agua, el aula – und doch feminin. */
+  var ES_FEMININE_EL = ['agua', 'aguila', 'ala', 'alba', 'alga', 'alma', 'ancla', 'area', 'arma', 'arpa',
+    'asa', 'aula', 'ave', 'habla', 'hacha', 'hada', 'hambre'];
+
+  /* Sprachen ohne Artikelgenus: Dort färbt auch ein Formhinweis nichts –
+     „n.“ heißt in einer englischen Liste „noun“, nicht „neutrum“. */
+  var GENDERLESS = ['en', 'tr'];
+
+  function normalizeGram(gram) {
+    return ' ' + util.fold(gram).replace(/[.,;:()\[\]/+&]/g, ' ') + ' ';
+  }
+
+  /** Alle Genera, die ein Formhinweis nennt: "m." -> ['m'], "m./f." -> ['m', 'f']. */
+  function gendersFromGram(gram) {
+    if (!gram) return [];
+    var text = normalizeGram(gram);
+    var found = [];
+    if (/ (m|masc|mask|maskulin|maskulinum|masculin|masculine|masculino|maschile|mannlich) /.test(text)) found.push('m');
+    if (/ (f|fem|feminin|femininum|feminine|femenino|femminile|weiblich) /.test(text)) found.push('f');
+    if (/ (n|neutr|neutrum|neutral|neutre|sachlich) /.test(text)) found.push('n');
+    return found;
+  }
+
+  /** Genus aus einem Formhinweis wie "m.", "f. pl." oder "neutrum" – '' , wenn keines oder mehrere genannt sind. */
+  function genderFromGram(gram) {
+    var found = gendersFromGram(gram);
+    return found.length === 1 ? found[0] : '';
+  }
+
+  /** Nennt der Formhinweis den Plural? ("pl.", "Pl.", "Plural", "Mehrzahl", "pluriel") */
+  function pluralFromGram(gram) {
+    if (!gram) return false;
+    return / (pl|plur|plural|pluriel|plurale|mehrzahl|mz) /.test(normalizeGram(gram));
+  }
+
+  function articleKey(token) {
+    return util.fold(token).replace(/[^a-z']/g, '');
+  }
+
+  function tableFor(lang) {
+    if (!lang) return ARTICLES_ANY;
+    return ARTICLES[lang] || {};
+  }
+
+  /**
+   * Genus je Teilstück eines Artikels.
+   *   tokens  die Teilstücke, z. B. ['le', 'la'] oder ['l’']
+   *   gram    der Formhinweis des Eintrags
+   *   lang    Sprachkürzel des Fachs ('' = unbekannt)
+   *   term    das Zielwort (nur für Ausnahmen wie „el agua“ nötig)
+   * Rückgabe: Liste gleicher Länge mit 'm', 'f', 'n' oder '' (keine Farbe).
+   */
+  function articleGenders(tokens, gram, lang, term) {
+    lang = lang || '';
+    var none = tokens.map(function () { return ''; });
+    if (GENDERLESS.indexOf(lang) >= 0) return none;
+
+    var table = tableFor(lang);
+    var hinted = gendersFromGram(gram);
+    var plural = pluralFromGram(gram);
+    var twins = PLURAL_TWINS[lang] || {};
+    var noun = util.fold(term).split(/[^a-z]+/).filter(Boolean)[0] || '';
+    var feminineEl = lang === 'es' && ES_FEMININE_EL.indexOf(noun) >= 0;
+
+    var own = tokens.map(function (token) {
+      var key = articleKey(token);
+      var bare = key.replace(/'/g, '');
+      if (plural && twins[bare]) return '';
+      if (feminineEl && (bare === 'el' || bare === 'un')) return 'f';
+      return table[key] || table[bare] || '';
+    });
+    var distinct = own.filter(function (g, i) { return g && own.indexOf(g) === i; });
+
+    // „le / la“: Zwei Artikel mit verschiedenem Genus sprechen für sich.
+    if (distinct.length > 1) return own;
+    // Der Formhinweis nennt genau ein Genus: Er gilt – auch gegen den Artikel („el agua“, f.).
+    if (hinted.length === 1) return tokens.map(function () { return hinted[0]; });
+    return own;
+  }
+
+  /** Genus eines Eintrags als Ganzes: 'm', 'f', 'n', 'mf' (mehrere) oder ''. */
+  function genderOf(tokens, gram, lang, term) {
+    lang = lang || '';
+    if (GENDERLESS.indexOf(lang) >= 0) return '';
+    var genders = articleGenders(tokens, gram, lang, term);
+    var distinct = genders.filter(function (g, i) { return g && genders.indexOf(g) === i; });
+    if (distinct.length === 1) return distinct[0];
+    if (distinct.length > 1) return 'mf';
+    var hinted = gendersFromGram(gram);
+    if (hinted.length === 1) return hinted[0];
+    return hinted.length > 1 ? 'mf' : '';
+  }
+
+  BAO.lang = {
+    LANGUAGES: LANGUAGES,
+    OTHER: OTHER,
+    labelOf: labelOf,
+    guess: guess,
+    ofSubject: ofSubject,
+    attr: attr,
+    gendersFromGram: gendersFromGram,
+    genderFromGram: genderFromGram,
+    pluralFromGram: pluralFromGram,
+    articleGenders: articleGenders,
+    genderOf: genderOf
+  };
+})(window.BAO = window.BAO || {});
+
+  </script>
+  <script>
 /* js/core/selectors.js */
 /* ==========================================================================
    Abfragen auf dem Bestand
@@ -4078,28 +4403,63 @@ body[data-projecting="true"] .toast-root { display: none; }
 
   var util = BAO.util;
 
-  /** Erkennt das wahrscheinlichste Trennzeichen der ersten Zeilen. */
+  /* In dieser Reihenfolge gewinnt bei Gleichstand das frühere Zeichen. */
+  var DELIMITERS = [
+    { char: '\t', label: 'Tabulator' },
+    { char: ';', label: 'Semikolon' },
+    { char: ',', label: 'Komma' },
+    { char: '|', label: 'Senkrechter Strich' }
+  ];
+
+  function delimiterLabel(char) {
+    var found = DELIMITERS.filter(function (d) { return d.char === char; })[0];
+    return found ? found.label : char;
+  }
+
+  /**
+   * Erkennt das Trennzeichen daran, dass es die Zeilen gleichmäßig teilt –
+   * nicht daran, wie oft es vorkommt: In einer Liste mit Tabulatoren stehen
+   * oft mehr Kommas als Tabulatoren („le stage, les stages<Tab>das Praktikum“).
+   */
   function detectDelimiter(text) {
-    var sample = text.split(/\r?\n/).slice(0, 5).join('\n');
-    var candidates = [';', ',', '\t', '|'];
+    var sample = String(text).slice(0, 20000);
     var best = ';';
-    var bestCount = 0;
-    candidates.forEach(function (d) {
-      var count = sample.split(d).length - 1;
-      if (count > bestCount) { bestCount = count; best = d; }
+    var bestScore = 0;
+    DELIMITERS.forEach(function (candidate) {
+      var rows = split(sample, candidate.char).filter(function (r) {
+        return r.some(function (cell) { return String(cell).trim() !== ''; });
+      }).slice(0, 40);
+      if (!rows.length) return;
+      var widths = {};
+      rows.forEach(function (r) { if (r.length > 1) widths[r.length] = (widths[r.length] || 0) + 1; });
+      var even = 0;
+      Object.keys(widths).forEach(function (width) { if (widths[width] > even) even = widths[width]; });
+      var score = even / rows.length;         // Anteil der Zeilen mit derselben Spaltenzahl
+      if (score > bestScore + 1e-9) { bestScore = score; best = candidate.char; }
     });
-    return bestCount === 0 ? ';' : best;
+    return best;
   }
 
   /** Vollständiger CSV-Parser (Anführungszeichen, eingebettete Zeilenumbrüche). */
   function parse(text, delimiter) {
     var d = delimiter || detectDelimiter(text);
+    var rows = split(text, d).filter(function (r) {
+      return r.some(function (cell) { return String(cell).trim() !== ''; });
+    }).map(function (r) {
+      return r.map(function (cell) { return String(cell).trim(); });
+    });
+    return { delimiter: d, rows: rows };
+  }
+
+  /** Zerlegt den Text in Zeilen und Zellen – unbearbeitet, auch leere Zeilen. */
+  function split(text, d) {
     var rows = [];
     var row = [];
     var value = '';
     var inQuotes = false;
     var i = 0;
 
+    text = String(text);
     if (text.charCodeAt(0) === 0xFEFF) text = text.slice(1);   // BOM entfernen
 
     while (i < text.length) {
@@ -4119,26 +4479,19 @@ body[data-projecting="true"] .toast-root { display: none; }
     }
     row.push(value);
     rows.push(row);
-
-    rows = rows.filter(function (r) {
-      return r.some(function (cell) { return String(cell).trim() !== ''; });
-    }).map(function (r) {
-      return r.map(function (cell) { return String(cell).trim(); });
-    });
-
-    return { delimiter: d, rows: rows };
+    return rows;
   }
 
   /* --- Spaltenzuordnung ---------------------------------------------------- */
 
   var ALIASES = {
-    term:          ['zielwort', 'wort', 'vokabel', 'begriff', 'ausdruck', 'term', 'word', 'expression', 'fremdsprache'],
+    term:          ['zielwort', 'wort', 'vokabel', 'begriff', 'ausdruck', 'term', 'word', 'expression', 'fremdsprache', 'lemma'],
     article:       ['artikel', 'article', 'genus'],
     gram:          ['form', 'formhinweis', 'grammatik', 'plural', 'grammar'],
     collocation:   ['wortverbindung', 'kollokation', 'collocation', 'verbindung'],
     chunk:         ['chunk', 'baustein', 'wendung'],
     explanation:   ['erklaerung', 'erklärung', 'definition', 'explanation', 'umschreibung'],
-    translation:   ['deutsch', 'uebersetzung', 'übersetzung', 'translation', 'german', 'bedeutung'],
+    translation:   ['deutsch', 'uebersetzung', 'übersetzung', 'translation', 'german', 'bedeutung', 'meaning'],
     example:       ['beispiel', 'beispielsatz', 'example', 'satz'],
     pronunciation: ['aussprache', 'lautschrift', 'pronunciation', 'ipa', 'betonung'],
     topics:        ['thema', 'themen', 'topic', 'topics', 'wortfeld'],
@@ -4153,26 +4506,82 @@ body[data-projecting="true"] .toast-root { display: none; }
     pronunciation: 'Aussprache', topics: 'Themen', tags: 'Tags', cefr: 'Niveau', status: 'Status'
   };
 
-  /** Ordnet Kopfzeilen automatisch Feldern zu. Rückgabe: { feld: spaltenindex } */
-  function guessMapping(header) {
+  /* Überschriften, die mit einem Feldnamen beginnen, aber etwas anderes
+     meinen – sie werden nicht geraten, nur von Hand zugeordnet. */
+  var NOT_GUESSED = ['wortart', 'wortklasse', 'wortfamilie'];
+
+  function cleanName(name) {
+    return util.fold(name).replace(/[^a-z0-9ß]/g, '');
+  }
+
+  /**
+   * Ordnet Kopfzeilen automatisch Feldern zu. Rückgabe: { feld: spaltenindex }
+   * context (optional): { lang, subjectName } – Sprache und Name des Fachs,
+   * in das importiert wird. Damit versteht die Zuordnung auch Listen mit
+   * Sprachnamen als Überschrift („Französisch;Deutsch“).
+   *
+   * Jede Spalte gehört höchstens einem Feld. Genaue Treffer gehen vor: Bei
+   * „Wortfeld;Wort;Deutsch“ ist „Wort“ das Zielwort, nicht „Wortfeld“.
+   */
+  function guessMapping(header, context) {
+    context = context || {};
+    var names = header.map(cleanName);
     var mapping = {};
-    header.forEach(function (name, index) {
-      var folded = util.fold(name).replace(/[^a-z0-9äöüß]/g, '');
+    var used = {};
+
+    function assign(field, index) {
+      if (mapping[field] !== undefined || used[index]) return false;
+      mapping[field] = index;
+      used[index] = true;
+      return true;
+    }
+
+    // Überschriften, die eine Sprache nennen („Französisch“, „Deutsch“, „Wort (frz.)“)
+    var target = context.lang || '';
+    var subjectName = cleanName(context.subjectName || '');
+    var languageOf = header.map(function (raw, index) {
+      if (subjectName && names[index] === subjectName) return target || 'subject';
+      return BAO.lang ? BAO.lang.guess(raw) : '';
+    });
+
+    // 1. Überschriften, die genau so heißen wie ein Feld
+    names.forEach(function (name, index) {
+      if (languageOf[index]) return;
       Object.keys(ALIASES).forEach(function (field) {
-        if (mapping[field] !== undefined) return;
+        if (ALIASES[field].some(function (alias) { return cleanName(alias) === name; })) assign(field, index);
+      });
+    });
+
+    // 2. Sprachnamen: Die Sprache des Fachs ist das Zielwort, Deutsch die
+    //    Übersetzung. Lernt die Gruppe Deutsch, ist es umgekehrt.
+    var german = target === 'de';
+    languageOf.forEach(function (code, index) {
+      if (!code) return;
+      if (code === 'subject' || (target && code === target)) assign('term', index);
+      else if (code === 'de') assign('translation', index);
+    });
+    languageOf.forEach(function (code, index) {
+      if (!code || used[index]) return;
+      assign(german ? 'translation' : 'term', index);     // eine weitere Sprache
+    });
+
+    // 3. Überschriften, die mit einem Feldnamen beginnen („Beispielsatz 1“, „Bedeutung (dt.)“)
+    names.forEach(function (name, index) {
+      if (used[index] || name.length <= 3 || NOT_GUESSED.indexOf(name) >= 0) return;
+      Object.keys(ALIASES).forEach(function (field) {
         var hit = ALIASES[field].some(function (alias) {
-          var a = util.fold(alias).replace(/[^a-z0-9äöüß]/g, '');
-          return a === folded || (folded.length > 3 && folded.indexOf(a) === 0);
+          var a = cleanName(alias);
+          return a.length >= 4 && name.indexOf(a) === 0;
         });
-        if (hit) mapping[field] = index;
+        if (hit) assign(field, index);
       });
     });
     return mapping;
   }
 
   /** Sieht die erste Zeile nach Spaltenüberschriften aus? */
-  function looksLikeHeader(row) {
-    var mapping = guessMapping(row);
+  function looksLikeHeader(row, context) {
+    var mapping = guessMapping(row, context);
     return Object.keys(mapping).length >= 2;
   }
 
@@ -4195,16 +4604,58 @@ body[data-projecting="true"] .toast-root { display: none; }
     return value.split(/[;,/]/).map(function (t) { return t.trim(); }).filter(Boolean);
   }
 
+  /* Vergleichsform eines Eintrags: so, wie er geschrieben dasteht („le stage“,
+     „l’entreprise“), dazu das bloße Zielwort und der Artikel. Groß- und
+     Kleinschreibung und Akzente bleiben bedeutsam – „ou“ ist nicht „où“, und
+     „Essen“ nicht „essen“: Lieber eine Dublette zu viel als ein Wort zu wenig. */
+  function plain(text) {
+    return String(text == null ? '' : text).replace(/[‘’']/g, "'").replace(/\s+/g, ' ').trim();
+  }
+
+  function writtenForm(article, term) {
+    var a = plain(plain(article).replace(/\([^)]*\)/g, ''));
+    var t = plain(term);
+    return { label: a ? (a.charAt(a.length - 1) === "'" ? a + t : a + ' ' + t) : t, term: t, article: a };
+  }
+
+  /* Merkt sich Einträge und findet den, den eine neue Zeile doppeln würde:
+     gleiche Schreibweise samt Artikel – oder gleiches Zielwort, sofern die
+     Artikel einander nicht widersprechen („le tour“ ist nicht „la tour“). */
+  function duplicateIndex() {
+    var byLabel = new Map();
+    var byTerm = new Map();
+    return {
+      add: function (lex) {
+        var form = writtenForm(lex.article, lex.term);
+        if (!form.term) return;
+        if (!byLabel.has(form.label)) byLabel.set(form.label, lex);
+        if (!byTerm.has(form.term)) byTerm.set(form.term, []);
+        byTerm.get(form.term).push({ article: form.article, lex: lex });
+      },
+      find: function (lex) {
+        var form = writtenForm(lex.article, lex.term);
+        if (byLabel.has(form.label)) return byLabel.get(form.label);
+        var same = (byTerm.get(form.term) || []).filter(function (other) {
+          return !form.article || !other.article || form.article === other.article;
+        })[0];
+        return same ? same.lex : null;
+      }
+    };
+  }
+
   /**
    * Wandelt Datenzeilen in Wortschatzeinträge um.
+   * options.skipDuplicates: Zeilen, die es im Bestand oder weiter oben in der
+   * Datei schon gibt, kommen nicht in entries – sie stehen dann nur in duplicates.
    * @returns {{entries: object[], skipped: number, duplicates: object[]}}
    */
-  function toLexemes(rows, mapping, defaults, existing) {
+  function toLexemes(rows, mapping, defaults, existing, options) {
+    options = options || {};
     var entries = [];
     var duplicates = [];
     var skipped = 0;
-    var known = new Map();
-    (existing || []).forEach(function (l) { known.set(util.fold(l.term), l); });
+    var known = duplicateIndex();
+    (existing || []).forEach(known.add);
 
     rows.forEach(function (row) {
       function cell(field) {
@@ -4235,8 +4686,13 @@ body[data-projecting="true"] .toast-root { display: none; }
         introducedSchoolYear: defaults.schoolYear || ''
       });
 
-      var clash = known.get(util.fold(term));
-      if (clash) duplicates.push({ entry: entry, existing: clash });
+      var clash = known.find(entry);
+      if (clash) {
+        duplicates.push({ entry: entry, existing: clash });
+        if (options.skipDuplicates) return;
+      } else {
+        known.add(entry);
+      }
       entries.push(entry);
     });
 
@@ -4295,6 +4751,8 @@ body[data-projecting="true"] .toast-root { display: none; }
   }
 
   BAO.csv = {
+    DELIMITERS: DELIMITERS,
+    delimiterLabel: delimiterLabel,
     detectDelimiter: detectDelimiter,
     parse: parse,
     guessMapping: guessMapping,
@@ -4352,6 +4810,38 @@ body[data-projecting="true"] .toast-root { display: none; }
     };
   }
 
+  /**
+   * Schreibt eine Sicherung als Text: gegliedert und lesbar wie
+   * JSON.stringify(wert, null, 2), nur stehen reine Zahlenreihen in einer
+   * Zeile. Die Punkte der Handschrift sind solche Reihen – jede Zahl in
+   * eigener, eingerückter Zeile machte die Datei dreieinhalbmal so groß.
+   */
+  function serialize(value) {
+    function numbersOnly(list) {
+      for (var i = 0; i < list.length; i++) if (typeof list[i] !== 'number') return false;
+      return true;
+    }
+    function write(node, indent) {
+      if (node === null || typeof node !== 'object') return JSON.stringify(node);
+      var inner = indent + '  ';
+      if (Array.isArray(node)) {
+        if (!node.length) return '[]';
+        if (numbersOnly(node)) return JSON.stringify(node);
+        return '[\n' + node.map(function (item) {
+          var text = write(item, inner);
+          return inner + (text === undefined ? 'null' : text);
+        }).join(',\n') + '\n' + indent + ']';
+      }
+      var parts = [];
+      Object.keys(node).forEach(function (key) {
+        var text = write(node[key], inner);
+        if (text !== undefined) parts.push(inner + JSON.stringify(key) + ': ' + text);
+      });
+      return parts.length ? '{\n' + parts.join(',\n') + '\n' + indent + '}' : '{}';
+    }
+    return write(value, '');
+  }
+
   function suggestFilename(state) {
     var d = new Date();
     var stamp = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
@@ -4366,7 +4856,7 @@ body[data-projecting="true"] .toast-root { display: none; }
     payload.data.meta = Object.assign({}, payload.data.meta, {
       lastBackupAt: payload.exportedAt, unsavedSince: ''
     });
-    util.downloadText(suggestFilename(state), JSON.stringify(payload, null, 2), 'application/json');
+    util.downloadText(suggestFilename(state), serialize(payload), 'application/json');
     if (BAO.store && BAO.store.getState() === state) markBackedUp(payload.exportedAt);
     return payload;
   }
@@ -4380,10 +4870,15 @@ body[data-projecting="true"] .toast-root { display: none; }
   var DAY = 24 * 60 * 60 * 1000;
   var REMIND_AFTER_DAYS = 7;
 
-  function markBackedUp(at) {
+  /**
+   * Vermerkt im Bestand, dass es eine Sicherungsdatei von diesem Zeitpunkt gibt.
+   * options.stillOpen: Seit dem Schreiben der Datei wurde weitergearbeitet –
+   * der Zeitpunkt gilt, „ungesichert“ bleibt stehen.
+   */
+  function markBackedUp(at, options) {
     BAO.store.commit('Sicherung erstellt', function (draft) {
       draft.meta.lastBackupAt = at || util.nowISO();
-      draft.meta.unsavedSince = '';
+      if (!(options && options.stillOpen)) draft.meta.unsavedSince = '';
     }, { undoable: false });
   }
 
@@ -4538,6 +5033,7 @@ body[data-projecting="true"] .toast-root { display: none; }
 
   BAO.backup = {
     buildExport: buildExport,
+    serialize: serialize,
     exportToFile: exportToFile,
     markBackedUp: markBackedUp,
     status: status,
@@ -4549,6 +5045,348 @@ body[data-projecting="true"] .toast-root { display: none; }
     counts: counts,
     COUNT_LABELS: COUNT_LABELS,
     summariseReport: summariseReport
+  };
+})(window.BAO = window.BAO || {});
+
+  </script>
+  <script>
+/* js/core/autobackup.js */
+/* ==========================================================================
+   Sicherungsdatei von selbst: Die App schreibt den Bestand in einen Ordner,
+   den die Lehrkraft einmal auswählt.
+
+   Möglich ist das, wo der Browser Ordner freigeben kann (File System Access
+   API: Chrome und Edge; Firefox und Safari bieten sie nicht an). Der gewählte
+   Ordner wird als Verweis in der IndexedDB des Browsers gemerkt – nicht im
+   Bestand selbst, denn der Verweis gilt nur für diesen Browser.
+
+   Grundsätze:
+   - Je Tag eine Datei. Ein Fehler von heute überschreibt nicht die Datei von
+     gestern; aufbewahrt werden die jüngsten 14 Tage.
+   - Geschrieben wird erst, wenn eine Weile nichts mehr geändert wurde, und
+     nie, solange der Bestand angehalten ist (beschädigt, neuer, geteilt).
+   - Ob die Freigabe den Neustart des Browsers übersteht, entscheidet der
+     Browser. Fehlt sie, schreibt die App nicht still weiter „ins Leere“:
+     Sie sagt es und lässt sich die Freigabe mit einem Klick zurückholen.
+   ========================================================================== */
+(function (BAO) {
+  'use strict';
+
+  var util = BAO.util;
+
+  var DB_NAME = 'bao.files';
+  var DB_STORE = 'handles';
+  var DB_KEY = 'backup-folder';
+
+  var FILE_PREFIX = 'boite-a-oublis_auto_';
+  var FILE_PATTERN = /^boite-a-oublis_auto_\d{4}-\d{2}-\d{2}\.json$/;
+  var KEEP_FILES = 14;
+
+  /** Wartezeiten in Millisekunden – die Tests verkürzen sie. */
+  var timing = {
+    delay: 20000,        // so lange nach der letzten Änderung
+    maxWait: 180000,     // spätestens so lange nach der ersten ungesicherten
+    atStart: 4000        // nach dem Start, wenn noch etwas offen ist
+  };
+
+  var handle = null;
+  var state = {
+    supported: false,
+    ready: false,          // Der gemerkte Ordner ist geprüft.
+    folder: '',            // Name des Ordners (den Pfad nennt der Browser nicht)
+    permission: 'none',    // none | granted | prompt | denied
+    remembered: true,      // false: Der Verweis ließ sich nicht merken – gilt bis zum Schließen.
+    writing: false,
+    lastWriteAt: '',
+    lastFile: '',
+    error: ''
+  };
+  var listeners = [];
+  var timer = null;
+  var firstDirtyAt = 0;
+  var running = null;      // der laufende Schreibvorgang
+  var again = false;
+
+  function supported() {
+    return typeof window.showDirectoryPicker === 'function' && !!window.indexedDB;
+  }
+
+  function info() { return util.clone(state); }
+
+  function subscribe(fn) {
+    listeners.push(fn);
+    return function () {
+      var i = listeners.indexOf(fn);
+      if (i >= 0) listeners.splice(i, 1);
+    };
+  }
+
+  function emit() {
+    var snapshot = info();
+    listeners.forEach(function (fn) {
+      try { fn(snapshot); } catch (err) { console.error('Fehler im Beobachter der Sicherung:', err); }
+    });
+  }
+
+  function set(changes) {
+    var changed = false;
+    Object.keys(changes).forEach(function (key) {
+      if (state[key] !== changes[key]) { state[key] = changes[key]; changed = true; }
+    });
+    if (changed) emit();
+  }
+
+  /* --- Der gemerkte Ordner (IndexedDB) ---------------------------------------- */
+
+  function openDb() {
+    return new Promise(function (resolve, reject) {
+      var request;
+      try { request = window.indexedDB.open(DB_NAME, 1); } catch (err) { reject(err); return; }
+      request.onupgradeneeded = function () { request.result.createObjectStore(DB_STORE); };
+      request.onsuccess = function () { resolve(request.result); };
+      request.onerror = function () { reject(request.error); };
+      request.onblocked = function () { reject(new Error('Die Datenbank des Browsers ist belegt.')); };
+    });
+  }
+
+  function withStore(mode, work) {
+    return openDb().then(function (db) {
+      return new Promise(function (resolve, reject) {
+        var result;
+        var tx = db.transaction(DB_STORE, mode);
+        tx.oncomplete = function () { db.close(); resolve(result); };
+        tx.onerror = tx.onabort = function () { db.close(); reject(tx.error); };
+        var request = work(tx.objectStore(DB_STORE));
+        if (request) request.onsuccess = function () { result = request.result; };
+      });
+    });
+  }
+
+  function remember(dir) { return withStore('readwrite', function (store) { return store.put(dir, DB_KEY); }); }
+  function recall() { return withStore('readonly', function (store) { return store.get(DB_KEY); }); }
+  function unremember() { return withStore('readwrite', function (store) { return store.delete(DB_KEY); }); }
+
+  /* --- Freigabe ------------------------------------------------------------------ */
+
+  function queryPermission(dir) {
+    if (!dir || typeof dir.queryPermission !== 'function') return Promise.resolve('granted');
+    return dir.queryPermission({ mode: 'readwrite' }).catch(function () { return 'prompt'; });
+  }
+
+  function adopt(dir, remembered) {
+    handle = dir;
+    return queryPermission(dir).then(function (permission) {
+      set({
+        folder: dir.name || 'Ordner', permission: permission, remembered: remembered !== false,
+        error: '', ready: true
+      });
+      return permission;
+    });
+  }
+
+  /**
+   * Fragt nach dem Ordner. Braucht einen Klick oder Tastendruck als Anlass.
+   * @returns {Promise<{ok:boolean, cancelled?:boolean, error?:string}>}
+   */
+  function chooseFolder() {
+    if (!supported()) return Promise.resolve({ ok: false, error: 'Dieser Browser kann keine Ordner freigeben.' });
+    var options = { id: 'bao-sicherung', mode: 'readwrite' };
+    return window.showDirectoryPicker(options).then(function (dir) {
+      return remember(dir).then(function () { return true; }, function (err) {
+        console.warn('Der Ordner ließ sich nicht merken:', err);
+        return false;
+      }).then(function (remembered) {
+        return adopt(dir, remembered);
+      }).then(function (permission) {
+        if (permission !== 'granted') return grant();
+        return writeNow().then(function (result) { return result.ok ? { ok: true } : result; });
+      });
+    }, function (err) {
+      if (err && err.name === 'AbortError') return { ok: false, cancelled: true };
+      return { ok: false, error: describe(err) };
+    });
+  }
+
+  /**
+   * Holt die Freigabe zurück (nach einem Neustart des Browsers oder wenn der
+   * Browser sie eingezogen hat). Braucht einen Klick oder Tastendruck.
+   */
+  function grant() {
+    if (!handle) return Promise.resolve({ ok: false, error: 'Es ist kein Ordner gewählt.' });
+    var asking = typeof handle.requestPermission === 'function'
+      ? handle.requestPermission({ mode: 'readwrite' })
+      : Promise.resolve('granted');
+    return asking.then(function (permission) {
+      set({ permission: permission, error: '' });
+      if (permission !== 'granted') return { ok: false, denied: true };
+      return writeNow().then(function (result) { return result.ok ? { ok: true } : result; });
+    }, function (err) {
+      return { ok: false, error: describe(err) };
+    });
+  }
+
+  /** Schreibt künftig nicht mehr von selbst. Die Dateien im Ordner bleiben liegen. */
+  function forget() {
+    window.clearTimeout(timer);
+    timer = null;
+    handle = null;
+    set({ folder: '', permission: 'none', remembered: true, error: '', lastFile: '' });
+    return unremember().catch(function (err) { console.warn('Der gemerkte Ordner ließ sich nicht entfernen:', err); });
+  }
+
+  /* --- Schreiben ------------------------------------------------------------------ */
+
+  function dayStamp(date) {
+    return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+  }
+
+  function describe(err) {
+    var name = err && err.name;
+    if (name === 'NotAllowedError' || name === 'SecurityError') return 'Der Browser hat die Freigabe des Ordners zurückgenommen.';
+    if (name === 'NotFoundError') return 'Der Ordner ist nicht mehr da – verschoben, umbenannt oder das Laufwerk fehlt.';
+    if (name === 'QuotaExceededError') return 'Auf dem Laufwerk ist kein Platz mehr.';
+    if (name === 'NoModificationAllowedError' || name === 'InvalidModificationError') return 'Die Datei ist gesperrt oder schreibgeschützt.';
+    return (err && err.message) || 'Unbekannter Fehler beim Schreiben.';
+  }
+
+  function listOwnFiles() {
+    var names = [];
+    if (!handle || typeof handle.keys !== 'function') return Promise.resolve(names);
+    var iterator = handle.keys();
+    function step() {
+      return iterator.next().then(function (entry) {
+        if (entry.done) return names;
+        if (FILE_PATTERN.test(entry.value)) names.push(entry.value);
+        return step();
+      });
+    }
+    return step();
+  }
+
+  /** Behält die jüngsten Tage, entfernt ältere – nur Dateien, die die App selbst so benannt hat. */
+  function prune() {
+    return listOwnFiles().then(function (names) {
+      names.sort();
+      var old = names.slice(0, Math.max(0, names.length - KEEP_FILES));
+      return old.reduce(function (chain, name) {
+        return chain.then(function () { return handle.removeEntry(name); });
+      }, Promise.resolve());
+    }).catch(function (err) { console.warn('Ältere Sicherungsdateien ließen sich nicht aufräumen:', err); });
+  }
+
+  function writeFile(name, text) {
+    // createWritable schreibt in eine Zwischendatei und tauscht sie erst beim
+    // Schließen aus: Bricht der Vorgang ab, bleibt die bisherige Datei heil.
+    return handle.getFileHandle(name, { create: true }).then(function (file) {
+      return file.createWritable();
+    }).then(function (writable) {
+      return writable.write(text).then(function () { return writable.close(); }, function (err) {
+        return Promise.resolve(writable.abort && writable.abort()).then(function () { throw err; }, function () { throw err; });
+      });
+    });
+  }
+
+  function ready() { return !!handle && state.permission === 'granted'; }
+
+  /**
+   * Schreibt den Bestand jetzt in den Ordner.
+   * @returns {Promise<{ok:boolean, file?:string, reason?:string, error?:string}>}
+   */
+  function writeNow() {
+    if (!handle) return Promise.resolve({ ok: false, reason: 'no-folder' });
+    if (state.permission !== 'granted') return Promise.resolve({ ok: false, reason: 'permission' });
+    if (BAO.store.hold()) return Promise.resolve({ ok: false, reason: 'hold' });
+    if (running) { again = true; return running; }
+
+    window.clearTimeout(timer);
+    timer = null;
+    var snapshot = BAO.store.getState();
+    var payload = BAO.backup.buildExport(snapshot);
+    payload.data.meta = Object.assign({}, payload.data.meta, { lastBackupAt: payload.exportedAt, unsavedSince: '' });
+    var name = FILE_PREFIX + dayStamp(new Date()) + '.json';
+    var text = BAO.backup.serialize(payload);
+
+    set({ writing: true });
+    running = writeFile(name, text).then(function () {
+      firstDirtyAt = 0;
+      set({ writing: false, lastWriteAt: payload.exportedAt, lastFile: name, error: '' });
+      // Wurde während des Schreibens weitergearbeitet, steht das noch nicht in
+      // der Datei: Der Zeitpunkt gilt, „ungesichert“ bleibt – und es folgt ein
+      // weiterer Durchgang.
+      BAO.backup.markBackedUp(payload.exportedAt, { stillOpen: BAO.store.getState() !== snapshot });
+      return prune().then(function () { return { ok: true, file: name }; });
+    }, function (err) {
+      var lost = err && (err.name === 'NotAllowedError' || err.name === 'SecurityError');
+      set({ writing: false, error: describe(err), permission: lost ? 'prompt' : state.permission });
+      return { ok: false, reason: lost ? 'permission' : 'error', error: describe(err) };
+    }).then(function (result) {
+      running = null;
+      // Nach einem Fehler kein Dauerlauf: Der nächste Versuch folgt mit der
+      // nächsten Änderung oder auf Wunsch.
+      if (result.ok && (again || isOpen())) schedule();
+      again = false;
+      return result;
+    });
+    return running;
+  }
+
+  /* --- Von selbst ------------------------------------------------------------------ */
+
+  function isOpen() {
+    return BAO.backup.status(BAO.store.getState()).dirty;
+  }
+
+  function schedule() {
+    if (!ready() || !isOpen() || BAO.store.hold()) return;
+    var now = Date.now();
+    if (!firstDirtyAt) firstDirtyAt = now;
+    var wait = Math.max(0, Math.min(timing.delay, firstDirtyAt + timing.maxWait - now));
+    window.clearTimeout(timer);
+    timer = window.setTimeout(function () { timer = null; writeNow(); }, wait);
+  }
+
+  /** Liest den gemerkten Ordner und beginnt, Änderungen zu beobachten. */
+  function init() {
+    state.supported = supported();
+    BAO.store.subscribe(function (next, meta) {
+      // Der eigene Vermerk „gesichert“ ist keine Änderung, die zu sichern wäre.
+      if (meta && meta.label === 'Sicherung erstellt') return;
+      schedule();
+    });
+    document.addEventListener('visibilitychange', function () {
+      // Beim Wechsel in ein anderes Fenster: jetzt schreiben, nicht erst später.
+      if (document.visibilityState === 'hidden' && ready() && isOpen() && !BAO.store.hold()) writeNow();
+    });
+    if (!state.supported) { set({ ready: true }); return Promise.resolve(info()); }
+    return recall().then(function (dir) {
+      if (!dir) { set({ ready: true }); return info(); }
+      return adopt(dir, true).then(function () {
+        if (ready() && isOpen()) {
+          window.clearTimeout(timer);
+          timer = window.setTimeout(function () { timer = null; writeNow(); }, timing.atStart);
+        }
+        return info();
+      });
+    }, function (err) {
+      console.warn('Der gemerkte Ordner ließ sich nicht lesen:', err);
+      set({ ready: true });
+      return info();
+    });
+  }
+
+  BAO.autoBackup = {
+    supported: supported,
+    init: init,
+    info: info,
+    subscribe: subscribe,
+    chooseFolder: chooseFolder,
+    grant: grant,
+    forget: forget,
+    writeNow: writeNow,
+    isReady: ready,
+    timing: timing,
+    KEEP_FILES: KEEP_FILES,
+    FILE_PREFIX: FILE_PREFIX
   };
 })(window.BAO = window.BAO || {});
 
@@ -5096,6 +5934,81 @@ body[data-projecting="true"] .toast-root { display: none; }
   </script>
 <!-- Oberflächenbausteine -->
   <script>
+/* js/ui/layers.js */
+/* ==========================================================================
+   Ebenen über der App
+   Kurzmeldungen, Dialoge und die Schnellsuche liegen in eigenen Behältern am
+   Ende der Seite. Im Vollbild zeigt der Browser aber nur, was im
+   Vollbild-Element selbst liegt: Eine Meldung daneben bliebe unsichtbar, und
+   ein Dialog daneben nähme der Fläche die Tastatur, ohne dass ihn jemand
+   sieht. Deshalb ziehen die Behälter mit ins Vollbild-Element und danach
+   wieder zurück ans Ende der Seite.
+
+   Eine Ausnahme bleibt: Auf der Leinwand der Projektion haben Kurzmeldungen
+   nichts verloren – dort sollen die Lernenden nur die sprachlichen Hilfen
+   sehen. Dialoge und die Schnellsuche erscheinen auch dort, denn sie ruft
+   die Lehrkraft selbst auf.
+   ========================================================================== */
+(function (BAO) {
+  'use strict';
+
+  var IDS = ['palette-root', 'modal-root', 'toast-root'];
+  var nodes = {};
+
+  function node(id) {
+    if (!nodes[id]) nodes[id] = document.getElementById(id);
+    return nodes[id] || null;
+  }
+
+  /** Das Element, in dem eine Ebene gerade liegen muss, damit man sie sieht. */
+  function homeFor(id) {
+    var full = document.fullscreenElement;
+    if (!full || !full.isConnected || full === document.documentElement || full === document.body) return document.body;
+    if (id === 'toast-root' && full.classList && full.classList.contains('stage-overlay')) return document.body;
+    return full;
+  }
+
+  function move(element, target) {
+    if (!element || !target || element.parentNode === target) return;
+    // Umhängen nimmt einem Feld den Cursor – danach bekommt es ihn zurück.
+    var active = document.activeElement;
+    var keep = active && active !== document.body && element.contains(active) ? active : null;
+    target.appendChild(element);
+    if (keep && keep.isConnected && document.activeElement !== keep) {
+      try { keep.focus({ preventScroll: true }); } catch (err) { /* lässt sich nicht mehr ansteuern */ }
+    }
+  }
+
+  /** Hängt jede Ebene dorthin, wo sie gerade zu sehen ist. */
+  function sync() {
+    IDS.forEach(function (id) { move(node(id), homeFor(id)); });
+  }
+
+  /**
+   * Holt die Ebenen aus einem Teil der Seite heraus, der gleich abgebaut
+   * wird – sonst verschwänden sie mit ihm.
+   */
+  function release(container) {
+    if (!container) return;
+    IDS.forEach(function (id) {
+      var element = node(id);
+      if (element && container.contains(element)) move(element, document.body);
+    });
+  }
+
+  /** Der Behälter einer Ebene – an der Stelle, an der er jetzt gebraucht wird. */
+  function root(id) {
+    sync();
+    return node(id);
+  }
+
+  document.addEventListener('fullscreenchange', sync);
+
+  BAO.layers = { root: root, sync: sync, release: release };
+})(window.BAO = window.BAO || {});
+
+  </script>
+  <script>
 /* js/ui/toast.js */
 /* ==========================================================================
    Kurzmeldungen
@@ -5106,11 +6019,10 @@ body[data-projecting="true"] .toast-root { display: none; }
   'use strict';
 
   var h = BAO.util.h;
-  var root = null;
 
+  /* Der Behälter zieht mit ins Vollbild des Whiteboards (siehe ui/layers.js). */
   function ensureRoot() {
-    if (!root) root = document.getElementById('toast-root');
-    return root;
+    return BAO.layers.root('toast-root');
   }
 
   function show(message, options) {
@@ -5420,7 +6332,9 @@ body[data-projecting="true"] .toast-root { display: none; }
       });
 
       openStack.push(api);
-      document.getElementById('modal-root').appendChild(backdrop);
+      // Beschriftungen, die noch frei stehen, mit ihren Feldern verknüpfen.
+      if (BAO.ui && BAO.ui.linkLabels) BAO.ui.linkLabels(dialog);
+      BAO.layers.root('modal-root').appendChild(backdrop);
       document.addEventListener('keydown', onKey, true);
 
       window.requestAnimationFrame(function () {
@@ -5619,48 +6533,40 @@ body[data-projecting="true"] .toast-root { display: none; }
      grün – die aus dem Unterricht vertraute Konvention der/die/das. Die Farbe
      ist die einzige Bedeutung, die sie trägt.
 
-     Erkannt wird das Genus zuerst am Artikel selbst, sonst am Formhinweis
-     ("m.", "f.", "n."). Steht dort nichts, bleibt der Artikel neutral grau –
-     lieber keine Farbe als eine falsche. */
+     Welcher Artikel welches Genus zeigt, hängt von der Sprache des Fachs ab
+     (core/lang.js): „le“ ist französisch maskulin, italienisch feminin. Der
+     Formhinweis ("m.", "f.", "n.") hat das letzte Wort – so wird „el agua“
+     mit „f.“ rot. Gibt es keinen Anhaltspunkt, bleibt der Artikel neutral
+     grau – lieber keine Farbe als eine falsche. */
 
-  var ARTICLE_GENDER = {
-    // romanische Sprachen
-    le: 'm', la: 'f', un: 'm', une: 'f',
-    el: 'm', lo: 'm', il: 'm', uno: 'm', una: 'f',
-    // Deutsch
-    der: 'm', die: 'f', das: 'n', eine: 'f'
-    // Bewusst nicht aufgeführt: les, des, los, las, l', the, ein …
-    // Sie sind mehrdeutig und richten sich nach dem Formhinweis.
-  };
-
-  /** Genus aus einem Formhinweis wie "m.", "f. pl." oder "neutrum". */
-  function genderFromGram(gram) {
-    if (!gram) return '';
-    var text = ' ' + util.fold(gram).replace(/[.,;:()\[\]/]/g, ' ') + ' ';
-    if (/ (f|fem|feminin|feminine|weiblich) /.test(text)) return 'f';
-    if (/ (n|neutr|neutrum|neutral|sachlich) /.test(text)) return 'n';
-    if (/ (m|masc|mask|maskulin|masculine|mannlich) /.test(text)) return 'm';
-    return '';
+  /**
+   * Sprache eines Eintrags: die seines Fachs. Ein Eintrag ohne Fach (etwa in
+   * einer Vorschau) darf sie auch selbst mitbringen.
+   */
+  function langOf(item) {
+    if (!item) return '';
+    if (typeof item.lang === 'string') return item.lang;
+    if (!item.subjectId || !BAO.store || !BAO.store.getState) return '';
+    var state = BAO.store.getState();
+    var subject = state ? BAO.select.subject(state, item.subjectId) : null;
+    return BAO.lang.ofSubject(subject);
   }
 
-  function genderOfToken(token) {
-    var key = util.fold(token).replace(/[\u2019']/g, '').replace(/[^a-z]/g, '');
-    return ARTICLE_GENDER[key] || '';
+  function articleTokens(article) {
+    return String(article).split(/[\s/]+/).filter(Boolean);
   }
 
-  /** Genus eines Eintrags, soweit eindeutig bestimmbar. */
+  /* Der Hinweis auf das Genus steht im Feld „Formhinweis“ – oder, wie es das
+     Feld „Artikel / Genus“ anbietet, gleich hinter dem Artikel: „l’ (m.)“. */
+  function genderHint(lex, article) {
+    return [lex.gram, article].filter(Boolean).join(' ');
+  }
+
+  /** Genus eines Eintrags, soweit eindeutig bestimmbar ('mf' bei „le / la“). */
   function genderOf(lex) {
     if (!lex) return '';
     var article = displayArticle(lex);
-    var found = {};
-    String(article).split(/[\s/]+/).forEach(function (token) {
-      var gender = genderOfToken(token);
-      if (gender) found[gender] = true;
-    });
-    var list = Object.keys(found);
-    if (list.length === 1) return list[0];
-    if (list.length > 1) return 'mf';
-    return genderFromGram(lex.gram);
+    return BAO.lang.genderOf(articleTokens(article), genderHint(lex, article), langOf(lex), lex.term);
   }
 
   /**
@@ -5671,7 +6577,8 @@ body[data-projecting="true"] .toast-root { display: none; }
     doc = doc || document;
     var article = displayArticle(lex);
     if (!article) return null;
-    var fallback = genderFromGram(lex.gram);
+    var genders = BAO.lang.articleGenders(articleTokens(article), genderHint(lex, article), langOf(lex), lex.term);
+    var index = 0;
 
     var wrap = doc.createElement('span');
     wrap.className = 'art';
@@ -5681,7 +6588,7 @@ body[data-projecting="true"] .toast-root { display: none; }
         wrap.appendChild(doc.createTextNode(token));
         return;
       }
-      var gender = genderOfToken(token) || fallback;
+      var gender = genders[index++] || '';
       var part = doc.createElement('span');
       part.className = 'art__part';
       if (gender) part.dataset.gender = gender;
@@ -5738,6 +6645,8 @@ body[data-projecting="true"] .toast-root { display: none; }
       if (GAP_MATCH.test(part)) {
         var span = doc.createElement('span');
         span.className = 'gap';
+        // Eine Linie ohne Text: Erst als „Bild“ wird ihre Beschriftung vorgelesen.
+        span.setAttribute('role', 'img');
         span.setAttribute('aria-label', 'Leerstelle');
         span.textContent = ' ';
         fragment.appendChild(span);
@@ -5774,8 +6683,44 @@ body[data-projecting="true"] .toast-root { display: none; }
     return node;
   }
 
+  /* --- Beschriftungen ----------------------------------------------------------
+     Jede Beschriftung gehört zu ihrem Feld: Vorleseprogramme nennen dann den
+     Namen des Feldes statt seines Platzhalters, und ein Klick auf die
+     Beschriftung setzt den Cursor hinein. */
+
+  function linkLabel(label, control) {
+    if (!label || !control) return;
+    if (!control.id) control.id = util.uid('fld');
+    label.setAttribute('for', control.id);
+  }
+
+  /**
+   * Verknüpft in einem Teil der Seite die Beschriftungen, die noch frei
+   * stehen: mit dem einzigen Feld daneben – oder, wo mehrere Bedienelemente
+   * unter einer Beschriftung stehen (Farbauswahl, Tabelle), als Name der Gruppe.
+   */
+  function linkLabels(root) {
+    if (!root) return;
+    util.$$('.field', root).forEach(function (field) {
+      var label = util.$$('label', field).filter(function (node) {
+        return node.parentNode === field || (node.parentNode.parentNode === field && node.parentNode.className === 'field__head');
+      })[0];
+      if (!label || label.getAttribute('for') || label.id) return;
+      if (label.querySelector('input, select, textarea')) return;      // umschließt sein Feld selbst
+      var controls = util.$$('input, select, textarea', field).filter(function (control) {
+        return control.type !== 'hidden' && control.closest('.field') === field;
+      });
+      if (controls.length === 1) { linkLabel(label, controls[0]); return; }
+      var group = label.parentNode === field ? label.nextElementSibling : label.parentNode.nextElementSibling;
+      if (!group) return;
+      label.id = util.uid('lbl');
+      if (!group.getAttribute('role')) group.setAttribute('role', 'group');
+      group.setAttribute('aria-labelledby', label.id);
+    });
+  }
+
   function selectField(config) {
-    var select = h('select', { 'aria-label': config.ariaLabel || config.label || '' });
+    var select = h('select', config.label ? {} : { 'aria-label': config.ariaLabel || '' });
     (config.options || []).forEach(function (option) {
       select.appendChild(h('option', {
         value: option.value,
@@ -5785,7 +6730,9 @@ body[data-projecting="true"] .toast-root { display: none; }
     });
     if (config.onChange) select.addEventListener('change', function () { config.onChange(select.value, select); });
     if (!config.label) return select;
-    return h('div.field', {}, h('label', { text: config.label }), select);
+    var label = h('label', { text: config.label });
+    linkLabel(label, select);
+    return h('div.field', {}, label, select);
   }
 
   function textField(config) {
@@ -5800,11 +6747,14 @@ body[data-projecting="true"] .toast-root { display: none; }
     if (config.name) input.name = config.name;
 
     // Optionaler Knopf in der Beschriftungszeile, z. B. „Leerstelle einfügen“.
-    var labelNode = null;
+    // Er steht neben der Beschriftung, nicht in ihr – sonst gehörte sein Text
+    // zum Namen des Feldes.
+    var head = null;
     if (config.label) {
-      labelNode = h('label', {}, h('span', { text: config.label }));
+      head = h('label', { text: config.label });
+      linkLabel(head, input);
       if (config.action) {
-        labelNode.appendChild(h('button.btn.btn--sm', {
+        head = h('div.field__head', {}, head, h('button.btn.btn--sm', {
           type: 'button',
           text: config.action.label,
           title: config.action.title || config.action.label,
@@ -5815,10 +6765,16 @@ body[data-projecting="true"] .toast-root { display: none; }
       }
     }
 
+    var hint = config.hint ? h('span.hint', { text: config.hint }) : null;
+    if (hint) {
+      hint.id = util.uid('hint');
+      input.setAttribute('aria-describedby', hint.id);
+    }
+    if (config.lang) input.lang = config.lang;
     var field = h('div.field' + (config.full ? '.full' : '') + (config.action ? '.field--action' : ''), {},
-      labelNode,
+      head,
       input,
-      config.hint ? h('span.hint', { text: config.hint }) : null
+      hint
     );
     field.input = input;
     return field;
@@ -5864,8 +6820,11 @@ body[data-projecting="true"] .toast-root { display: none; }
     wrap.addEventListener('click', function (event) { if (event.target === wrap) input.focus(); });
 
     draw();
-    var field = config.label
-      ? h('div.field' + (config.full ? '.full' : ''), {}, h('label', { text: config.label }), wrap)
+    var label = config.label ? h('label', { text: config.label }) : null;
+    if (label) linkLabel(label, input);
+    else if (config.ariaLabel) input.setAttribute('aria-label', config.ariaLabel);
+    var field = label
+      ? h('div.field' + (config.full ? '.full' : ''), {}, label, wrap)
       : wrap;
     field.getValue = function () { return current.slice(); };
     return field;
@@ -5907,8 +6866,10 @@ body[data-projecting="true"] .toast-root { display: none; }
     var datalist = h('datalist', { id: listId });
     functions.forEach(function (fn) { datalist.appendChild(h('option', { value: fn.label })); });
 
+    var functionLabel = h('label', { text: config.label || 'Verwendung' });
+    linkLabel(functionLabel, input);
     var field = h('div.field' + (config.full ? '.full' : ''), {},
-      h('label', { text: config.label || 'Verwendung' }),
+      functionLabel,
       input,
       datalist,
       h('span.hint', {
@@ -5955,7 +6916,11 @@ body[data-projecting="true"] .toast-root { display: none; }
     displayArticle: displayArticle,
     articleNode: articleNode,
     genderOf: genderOf,
-    genderFromGram: genderFromGram,
+    genderFromGram: BAO.lang.genderFromGram,
+    langOf: langOf,
+    langAttr: function (item) { return BAO.lang.attr(langOf(item)); },
+    linkLabel: linkLabel,
+    linkLabels: linkLabels,
     gapText: gapText,
     plainStarterText: plainStarterText,
     GAP_MATCH: GAP_MATCH,
@@ -6134,6 +7099,9 @@ body[data-projecting="true"] .toast-root { display: none; }
   /** Passendes Tastaturbild zum Fach: „FR“ → Französisch usw. */
   function layoutForSubject(subject) {
     if (!subject) return LAYOUTS[0].id;
+    // Zuerst die Sprache des Fachs (gewählt oder am Namen erkannt), dann das Kürzel.
+    var lang = BAO.lang.ofSubject(subject);
+    if (layoutById(lang)) return lang;
     var text = util.fold(subject.name + ' ' + (subject.short || ''));
     if (/franz|french|francais|\bfr\b/.test(text)) return 'fr';
     if (/engl|\ben\b/.test(text)) return 'en';
@@ -6321,11 +7289,10 @@ body[data-projecting="true"] .toast-root { display: none; }
     input.addEventListener('focus', open);
     input.addEventListener('click', open);
 
+    var label = h('label', { text: config.label || 'Aussprache / Betonung' });
+    BAO.ui.linkLabel(label, input);
     var wrapper = h('div.field.ipa-field' + (config.full ? '.full' : ''), {},
-      h('label', {},
-        h('span', { text: config.label || 'Aussprache / Betonung' }),
-        toggle
-      ),
+      h('div.field__head', {}, label, toggle),
       input,
       config.hint ? h('span.hint', { text: config.hint }) : null,
       board
@@ -6918,7 +7885,8 @@ body[data-projecting="true"] .toast-root { display: none; }
   }
 
   function backupFromAlarm() {
-    BAO.app.backupNow();
+    // Hier zählt die Datei in der Hand – auch wenn sonst ein Ordner bedient wird.
+    BAO.app.backupNow({ download: true });
     alarm.note = 'Sicherungsdatei erstellt um ' + new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr.';
     renderAlarm(BAO.store.storageInfo());
   }
@@ -7243,7 +8211,7 @@ body[data-projecting="true"] .toast-root { display: none; }
       actions: [
         info.unsaved ? {
           label: 'Stand dieses Fensters als Datei sichern', kind: 'ghost',
-          onSelect: function () { BAO.app.backupNow(); return false; }
+          onSelect: function () { BAO.app.backupNow({ download: true }); return false; }
         } : null,
         { label: 'Später', value: 'later' },
         {
@@ -7287,7 +8255,7 @@ body[data-projecting="true"] .toast-root { display: none; }
     } else if (detail.kind === 'safety-dropped') {
       BAO.toast.show('Der Speicher wurde knapp: Die Sicherheitskopie vom letzten Einlesen musste dem '
         + 'laufenden Bestand weichen.', {
-        actionLabel: 'Sicherungsdatei erstellen', onAction: function () { BAO.app.backupNow(); }, timeout: 14000
+        actionLabel: 'Sicherungsdatei erstellen', onAction: function () { BAO.app.backupNow({ download: true }); }, timeout: 14000
       });
     }
   }
@@ -7391,7 +8359,7 @@ body[data-projecting="true"] .toast-root { display: none; }
   --stage-bg: #fbfaf7;
   --stage-ink: #10141a;
   --stage-ink-2: #39414e;
-  --stage-muted: #6d7684;
+  --stage-muted: #666f7d;      /* 4,9 : 1 auf dem Grund – Nebentexte bleiben am Beamer lesbar */
   --stage-line: #ded8ce;
   --stage-accent: #a8502c;
   --stage-de: #3d5b7a;
@@ -8023,6 +8991,9 @@ body { position: relative; }
   function buildLexemeNode(doc, lex, deck, layout, live) {
     var node = doc.createElement('article');
     node.className = 'pitem pitem--lex' + (live ? ' pitem--live' : '');
+    // Die Sprache des Fachs – damit Vorleseprogramme „le stage“ nicht deutsch aussprechen.
+    var lang = ui.langAttr(lex);
+    if (lang) node.lang = lang;
 
     var term = doc.createElement('div');
     term.className = 'pitem__term';
@@ -8036,6 +9007,7 @@ body { position: relative; }
     deckLib.lexemeLines(lex, deck.fields, layout).forEach(function (line) {
       var p = doc.createElement('p');
       p.className = 'pitem__line ' + line.cls;
+      if (line.cls === 'pitem__de') p.lang = 'de';
       p.textContent = line.text;
       node.appendChild(p);
     });
@@ -8054,6 +9026,8 @@ body { position: relative; }
     var node = doc.createElement('article');
     node.className = 'pitem pitem--starter' + (live ? ' pitem--live' : '');
     node.dataset.variant = starter.variant || 'standard';
+    var lang = ui.langAttr(starter);
+    if (lang) node.lang = lang;
 
     var text = doc.createElement('p');
     text.className = 'pitem__starter';
@@ -8063,6 +9037,7 @@ body { position: relative; }
     deckLib.starterLines(starter, deck.fields).forEach(function (line) {
       var p = doc.createElement('p');
       p.className = 'pitem__line ' + line.cls;
+      if (line.cls === 'pitem__de') p.lang = 'de';
       p.textContent = line.text;
       node.appendChild(p);
     });
@@ -8638,6 +9613,8 @@ body { position: relative; }
       var promise = document.exitFullscreen();
       if (promise && promise.catch) promise.catch(function () { /* egal */ });
     }
+    // Ein Dialog, der im Vollbild der Leinwand lag, bleibt in der App.
+    if (BAO.layers) BAO.layers.release(overlayNode);
     if (overlayNode.parentNode) overlayNode.parentNode.removeChild(overlayNode);
     overlayNode = null;
     delete document.body.dataset.projecting;
@@ -8740,6 +9717,7 @@ body { position: relative; }
 
   var listeners = [];
   var ticker = null;
+  var autoDue = 0;             // Uhrzeit (ms), zu der die Automatik weiterschaltet
 
   function subscribe(fn) {
     listeners.push(fn);
@@ -8896,7 +9874,7 @@ body { position: relative; }
     var total = totalSlides();
     if (!total) return;
     state.index = util.clamp(index, 0, total - 1);
-    state.auto.remaining = state.auto.seconds;
+    restartCountdown();
     state.auto.reachedEnd = false;
     renderAll({ reason: reason || 'navigate', relayout: false });
   }
@@ -8990,11 +9968,19 @@ body { position: relative; }
 
   /* --- Automatisches Weiterschalten ------------------------------------------ */
 
+  /* Die Restzeit folgt der Uhr, nicht der Zahl der Takte: Ein Fenster im
+     Hintergrund bekommt vom Browser seltener einen Takt, und die Seiten
+     würden sonst später wechseln als eingestellt. */
+  function restartCountdown() {
+    state.auto.remaining = state.auto.seconds;
+    autoDue = Date.now() + state.auto.seconds * 1000;
+  }
+
   function tick() {
     if (!state.auto.playing) return;
-    state.auto.remaining -= TICK_MS / 1000;
+    state.auto.remaining = Math.max(0, (autoDue - Date.now()) / 1000);
     if (state.auto.remaining <= 0) {
-      state.auto.remaining = state.auto.seconds;
+      restartCountdown();
       next(true);
       return;
     }
@@ -9012,7 +9998,7 @@ body { position: relative; }
       return false;
     }
     state.auto.playing = true;
-    state.auto.remaining = state.auto.seconds;
+    restartCountdown();
     if (ticker) clearInterval(ticker);
     ticker = setInterval(tick, TICK_MS);
     renderAll({ reason: 'play', relayout: false });
@@ -9030,7 +10016,7 @@ body { position: relative; }
 
   function setSeconds(seconds) {
     state.auto.seconds = util.clamp(Math.round(seconds), 5, 600);
-    state.auto.remaining = state.auto.seconds;
+    restartCountdown();
     BAO.store.commit('Intervall der Automatik', function (draft) {
       draft.settings.autoAdvanceSeconds = state.auto.seconds;
     }, { undoable: false });
@@ -9221,14 +10207,20 @@ body { position: relative; }
     node.dataset.itemId = entry.item.id;
     node.dataset.selected = entry.item.id === state.selectedId ? 'true' : 'false';
     node.tabIndex = 0;
+    // Der Name eines Elements ist, was darauf steht – mit Artikel und
+    // Übersetzung, so wie es die Klasse sieht. Wie man es bewegt, steht in
+    // der Beschreibung und nicht im Namen.
     node.setAttribute('role', 'button');
-    node.setAttribute('aria-label', entry.text + ' – ziehen zum Verschieben');
+    node.setAttribute('aria-description',
+      'Verschieben mit den Pfeiltasten oder durch Ziehen, ändern mit der Eingabetaste');
     node.style.left = (entry.item.x * 100) + '%';
     node.style.top = (entry.item.y * 100) + '%';
     node.style.setProperty('--card-scale', entry.item.scale || 1);
 
     var text = doc.createElement('div');
     text.className = 'bcard__text';
+    var lang = ui.langAttr(entry.ref);
+    if (lang) text.lang = lang;
     // Ein vorhandener Artikel wird farbig nach Genus mitgezeigt – aber nur,
     // wenn einer gepflegt ist. Elemente ohne weitere Angaben bleiben schlicht.
     if (board.showArticle && entry.kind === 'lex') {
@@ -9245,6 +10237,7 @@ body { position: relative; }
     if (board.showTranslation && entry.ref.translation) {
       var translation = doc.createElement('div');
       translation.className = 'bcard__de';
+      translation.lang = 'de';
       translation.textContent = entry.ref.translation;
       node.appendChild(translation);
     }
@@ -9480,6 +10473,8 @@ body { position: relative; }
     input.className = 'bcomposer__input';
     input.value = value;
     input.setAttribute('aria-label', options.itemId ? 'Element ändern' : 'Neues Element');
+    var composerLang = ui.langAttr(board);          // Sprache des Fachs, dem die Tafel gehört
+    if (composerLang) input.lang = composerLang;
     input.placeholder = options.itemId ? '' : 'Wort oder Satz …';
 
     var node = doc.createElement('div');
@@ -10474,6 +11469,7 @@ body { position: relative; }
   var MIN_ZOOM = 0.15;
   var MAX_ZOOM = 6;
   var GRID_STEP = 40;                 // Linienabstand in Weltpixeln
+  var MAX_STROKE_POINTS = 6000;       // so viele Stellen fasst ein Strich; danach setzt ein neuer an
 
   /* --- Werkzeuge --------------------------------------------------------------- */
 
@@ -11720,7 +12716,10 @@ body { position: relative; }
           }
           return;
         }
-        if (n >= 3 * 6000) return;        // Schutz vor endlosen Strichen
+        if (n >= 3 * MAX_STROKE_POINTS) {
+          continueStroke(g);
+          pts = g.stroke.points;
+        }
         pts.push(ink.round1(wp.x), ink.round1(wp.y), round2(g.p));
         g.pending = null;
         g.resting = false;
@@ -11740,6 +12739,30 @@ body { position: relative; }
       return stroke.tool !== 'highlighter' && !dirty.ink && !settleTimer && !inkCanvas.style.transform
         && !!seen && seen.cx === view.cx && seen.cy === view.cy && seen.zoom === view.zoom
         && strokesNow().length > 0;
+    }
+
+    /* Ein Strich fasst höchstens MAX_STROKE_POINTS Stellen. Wer ohne abzusetzen
+       weiterschreibt, bekommt an dieser Stelle unbemerkt einen zweiten: Der
+       volle Strich wird gespeichert, der nächste setzt genau dort an – mit
+       demselben Druck, damit keine Naht zu sehen ist. */
+    function continueStroke(g) {
+      var full = g.stroke;
+      var pts = full.points;
+      var n = pts.length;
+      var data = { tool: full.tool, color: full.color, width: full.width, points: [pts[n - 3], pts[n - 2], pts[n - 1]] };
+      if (full.nib) data.nib = full.nib;
+      var quick = canAppend(full);
+      appending = quick;
+      var saved = addStroke(whiteboardId, full);
+      appending = false;
+      if (quick && saved) {
+        applyView(ictx, view, size);
+        drawStroke(ictx, full, colors, 0, size.dpr * view.zoom, true);
+        ictx.setTransform(size.dpr, 0, 0, size.dpr, 0, 0);
+      } else {
+        dirty.ink = true;
+      }
+      g.stroke = schema.makeStroke(data);
     }
 
     /** Speichert den Strich. Steht er danach schon auf der Tinte, merkt sich die Geste das (appended). */
@@ -12807,14 +13830,17 @@ body { position: relative; }
       introducedSchoolYear: defaults.schoolYear || ''
     });
 
-    var fieldTerm = ui.textField({ label: 'Zielwort oder Ausdruck', value: data.term, placeholder: 'le stage' });
-    var fieldArticle = ui.textField({ label: 'Artikel / Genus', value: data.article, placeholder: 'le, la, l’ (m.)' });
-    var fieldTranslation = ui.textField({ label: 'Deutsch (optional)', value: data.translation, placeholder: 'das Praktikum' });
-    var fieldGram = ui.textField({ label: 'Form- oder Pluralhinweis', value: data.gram, placeholder: 'pl. les stages' });
-    var fieldCollocation = ui.textField({ label: 'Typische Wortverbindung', value: data.collocation, placeholder: 'faire un stage en entreprise' });
-    var fieldChunk = ui.textField({ label: 'Chunk', value: data.chunk, placeholder: 'J’ai fait un stage chez …' });
-    var fieldExplanation = ui.textField({ label: 'Erklärung in der Zielsprache', value: data.explanation, full: true, placeholder: 'une période de travail pour découvrir un métier' });
-    var fieldExample = ui.textField({ label: 'Beispielsatz', value: data.example, full: true, placeholder: 'J’ai fait un stage dans une boulangerie.' });
+    // Die Sprache des Fachs gilt für die Felder in der Zielsprache: So liest ein
+    // Vorleseprogramm sie richtig, und die Rechtschreibprüfung passt.
+    var lang = ui.langAttr(data);
+    var fieldTerm = ui.textField({ label: 'Zielwort oder Ausdruck', value: data.term, placeholder: 'le stage', lang: lang });
+    var fieldArticle = ui.textField({ label: 'Artikel / Genus', value: data.article, placeholder: 'le, la, l’ (m.)', lang: lang });
+    var fieldTranslation = ui.textField({ label: 'Deutsch (optional)', value: data.translation, placeholder: 'das Praktikum', lang: 'de' });
+    var fieldGram = ui.textField({ label: 'Form- oder Pluralhinweis', value: data.gram, placeholder: 'pl. les stages', lang: lang });
+    var fieldCollocation = ui.textField({ label: 'Typische Wortverbindung', value: data.collocation, placeholder: 'faire un stage en entreprise', lang: lang });
+    var fieldChunk = ui.textField({ label: 'Chunk', value: data.chunk, placeholder: 'J’ai fait un stage chez …', lang: lang });
+    var fieldExplanation = ui.textField({ label: 'Erklärung in der Zielsprache', value: data.explanation, full: true, placeholder: 'une période de travail pour découvrir un métier', lang: lang });
+    var fieldExample = ui.textField({ label: 'Beispielsatz', value: data.example, full: true, placeholder: 'J’ai fait un stage dans une boulangerie.', lang: lang });
     var fieldPronunciation = BAO.ipa.field({
       label: 'Aussprache / Betonung',
       value: data.pronunciation,
@@ -13325,9 +14351,9 @@ body { position: relative; }
         }
       }),
       h('div.lex__mid', {},
-        h('div.lex__term', {}, ui.termNode(lex, { gram: !!lex.gram })),
-        lex.collocation ? h('div.lex__chunk', { text: lex.collocation }) : null,
-        lex.chunk && !lex.collocation ? h('div.lex__chunk', { text: lex.chunk }) : null
+        h('div.lex__term', { lang: ui.langAttr(lex) || null }, ui.termNode(lex, { gram: !!lex.gram })),
+        lex.collocation ? h('div.lex__chunk', { lang: ui.langAttr(lex) || null, text: lex.collocation }) : null,
+        lex.chunk && !lex.collocation ? h('div.lex__chunk', { lang: ui.langAttr(lex) || null, text: lex.chunk }) : null
       ),
       h('div.lex__mid.lex__col-hide', {},
         lex.translation ? h('div.lex__de', { text: lex.translation }) : null,
@@ -13661,7 +14687,7 @@ body { position: relative; }
     });
 
     var fieldText = ui.textField({
-      label: 'Satzanfang', value: data.text, full: true,
+      label: 'Satzanfang', value: data.text, full: true, lang: ui.langAttr(data),
       placeholder: 'À mon avis, ___.',
       hint: 'Die Leerstelle erscheint in der Projektion als ruhige Linie. '
         + 'Auch „…“ oder „...“ werden als Leerstelle erkannt.',
@@ -13671,7 +14697,7 @@ body { position: relative; }
         onClick: function (input) { util.insertAtCursor(input, '___'); }
       }
     });
-    var fieldTranslation = ui.textField({ label: 'Deutsche Entsprechung (optional)', value: data.translation, full: true });
+    var fieldTranslation = ui.textField({ label: 'Deutsche Entsprechung (optional)', value: data.translation, full: true, lang: 'de' });
     var fieldFunction = ui.functionField({
       state: state, value: data.functionId,
       label: 'Verwendung (kommunikative Funktion)',
@@ -13925,7 +14951,7 @@ body { position: relative; }
 
         var group = h('section.func-group', {},
           h('div.func-group__head', {},
-            h('h3', { text: fn.label }),
+            h('h2', { text: fn.label }),
             h('span.chip', { text: list.length + ' ' + util.plural(list.length, 'Formulierung', 'Formulierungen') }),
             h('span.spacer'),
             BAO.app.isSimple() ? null : h('button.btn.btn--sm', {
@@ -14529,7 +15555,7 @@ body { position: relative; }
 
     return h('div.card.picker', {},
       h('div.card__head', {},
-        h('h3', { text: 'Aus dem Bestand hinzufügen' })
+        h('h2', { text: 'Aus dem Bestand hinzufügen' })
       ),
       h('div.card__body', { style: { padding: 'var(--sp-3)', display: 'grid', gap: 'var(--sp-2)' } },
         h('div.row', {},
@@ -14609,6 +15635,9 @@ body { position: relative; }
             updateBank(bank.id, 'Favorit geändert', function (b) { b.favorite = !b.favorite; });
           })
         ),
+        // Der Titel ist ein Feld zum Umbenennen. Für Vorleseprogramme steht er
+        // zusätzlich als Überschrift da – sonst begänne die Seite ohne eine.
+        h('h1.visually-hidden', { text: bank.title }),
         h('input', {
           type: 'text', value: bank.title, 'aria-label': 'Titel der Wortbank',
           style: {
@@ -15082,7 +16111,7 @@ body { position: relative; }
     });
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Element hinzufügen'),
+      h('h2', {}, 'Element hinzufügen'),
       h('div.stack', {},
         input,
         h('button.btn.btn--primary.btn--sm', { type: 'button', onclick: submit },
@@ -15141,7 +16170,7 @@ body { position: relative; }
     refs.list = list;
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Auf der Tafel',
+      h('h2', {}, 'Auf der Tafel',
         h('span.spacer'),
         h('span.chip', { text: String(entries.length) })
       ),
@@ -15206,7 +16235,7 @@ body { position: relative; }
     drawResults();
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Aus dem Bestand holen',
+      h('h2', {}, 'Aus dem Bestand holen',
         h('span.spacer'),
         h('span.chip.chip--outline', { text: group ? group.name : '' })
       ),
@@ -15234,7 +16263,7 @@ body { position: relative; }
     }
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Darstellung'),
+      h('h2', {}, 'Darstellung'),
       h('div.stack', {},
         toggle('Artikel zeigen', board.showArticle,
           'Vorhandene Artikel erscheinen farbig nach Genus.',
@@ -15371,8 +16400,8 @@ body { position: relative; }
       pickCard(state, board),
       appearanceCard(board, session, app),
       h('div.ctrl-card', {},
-        h('h3', {}, 'Auf der Fläche'),
-        h('div.kv', {},
+        h('h2', {}, 'Auf der Fläche'),
+        h('dl.kv', {},
           h('dt', { text: 'Doppelklick' }), h('dd', { text: 'Element anlegen oder ändern' }),
           h('dt', { text: 'Ziehen' }), h('dd', { text: 'verschieben' }),
           h('dt', { text: 'Lostippen' }), h('dd', { text: 'legt ein Element an – mit jedem Buchstaben' }),
@@ -15969,6 +16998,9 @@ body { position: relative; }
     var options = h('div.wb-options', { role: 'toolbar', 'aria-label': 'Einstellungen des Werkzeugs' });
     var zoom = h('div.wb-zoom', { role: 'toolbar', 'aria-label': 'Ansicht' });
     var hint = h('div.wb-hint');
+    // Hinweis und Zoom teilen sich den unteren Rand: Reicht der Platz nicht,
+    // kürzt sich der Hinweis – übereinander liegen die beiden Leisten nie.
+    var bottom = h('div.wb-bottom', {}, hint, zoom);
 
     function renderRail() {
       util.clear(rail);
@@ -16066,7 +17098,7 @@ body { position: relative; }
       }
     });
 
-    return [rail, options, zoom, hint];
+    return [rail, options, bottom];
   }
 
   function countLabel(n) { return n + ' ' + util.plural(n, 'Strich', 'Striche'); }
@@ -16421,7 +17453,7 @@ body { position: relative; }
 
   function levelCard(session) {
     var card = h('div.ctrl-card', {},
-      h('h3', {}, 'Unterstützungsstufe', h('span.spacer'),
+      h('h2', {}, 'Unterstützungsstufe', h('span.spacer'),
         h('span.chip.chip--outline', { text: 'Tasten 1 – 3' }))
     );
     var levels = h('div.levels');
@@ -16484,7 +17516,7 @@ body { position: relative; }
     });
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Abschnitte', h('span.spacer'),
+      h('h2', {}, 'Abschnitte', h('span.spacer'),
         h('button.btn.btn--sm', {
           type: 'button',
           'aria-pressed': session.focusSectionId ? 'true' : 'false',
@@ -16527,7 +17559,7 @@ body { position: relative; }
 
     var loopId = 'auto_loop';
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Automatisches Weiterschalten'),
+      h('h2', {}, 'Automatisches Weiterschalten'),
       h('div.stack.stack--tight', {},
         presets,
         h('div.row', {},
@@ -16591,7 +17623,7 @@ body { position: relative; }
     });
 
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Live-Hilfe', h('span.spacer'),
+      h('h2', {}, 'Live-Hilfe', h('span.spacer'),
         session.live.length
           ? h('button.btn.btn--sm', {
             type: 'button', text: 'Alle entfernen', onclick: function () { BAO.session.clearLive(); }
@@ -16614,7 +17646,7 @@ body { position: relative; }
   function appearanceCard(session) {
     var scaleValue = h('span.chip', { text: Math.round(session.scale * 100) + ' %' });
     return h('div.ctrl-card', {},
-      h('h3', {}, 'Darstellung am Beamer'),
+      h('h2', {}, 'Darstellung am Beamer'),
       h('div.stack.stack--tight', {},
         h('div.row', {},
           h('span.label', { text: 'Schrift' }),
@@ -16851,8 +17883,8 @@ body { position: relative; }
       liveCard(session, ctx, bank),
       appearanceCard(session),
       h('div.ctrl-card', {},
-        h('h3', {}, 'Tastenkürzel'),
-        h('div.kv', {},
+        h('h2', {}, 'Tastenkürzel'),
+        h('dl.kv', {},
           h('dt', { text: '← →' }), h('dd', { text: 'blättern' }),
           h('dt', { text: 'Leertaste' }), h('dd', { text: 'Automatik an/aus' }),
           h('dt', { text: '1 2 3' }), h('dd', { text: 'Unterstützungsstufe' }),
@@ -16906,13 +17938,16 @@ body { position: relative; }
   var schema = BAO.schema;
   var select = BAO.select;
 
+  // Jede Farbe erreicht auf ihrem hellen Ton 4,5 : 1 – sie trägt den Namen des
+  // Fachs. „was“ nennt den früheren, helleren Wert: Ein Fach, das ihn noch
+  // trägt, zeigt im Dialog trotzdem seine Farbe als gewählt.
   var PALETTE = [
-    { color: '#2b5c8a', soft: '#e6eef7' },
-    { color: '#a4552f', soft: '#f8e9e1' },
-    { color: '#3d7a5c', soft: '#e5f1ec' },
-    { color: '#6d4b96', soft: '#eee8f7' },
-    { color: '#a3792a', soft: '#f8f0dd' },
-    { color: '#8a3a52', soft: '#f8e6ea' }
+    { name: 'Blau', color: '#2b5c8a', soft: '#e6eef7' },
+    { name: 'Rostrot', color: '#a4552f', soft: '#f8e9e1' },
+    { name: 'Grün', color: '#38735a', soft: '#e5f1ec', was: '#3d7a5c' },
+    { name: 'Violett', color: '#6d4b96', soft: '#eee8f7' },
+    { name: 'Ocker', color: '#8a6520', soft: '#f8f0dd', was: '#a3792a' },
+    { name: 'Weinrot', color: '#8a3a52', soft: '#f8e6ea' }
   ];
 
   /* --- Fach -------------------------------------------------------------------- */
@@ -16923,13 +17958,31 @@ body { position: relative; }
     var fieldName = ui.textField({ label: 'Fach oder Fremdsprache', value: data.name, placeholder: 'z. B. Spanisch' });
     var fieldShort = ui.textField({ label: 'Kürzel', value: data.short, placeholder: 'ES' });
 
+    // Die Sprache bestimmt die Artikelfarben und sagt Vorleseprogrammen, wie
+    // die Einträge klingen. Meist verrät sie schon der Name des Fachs.
+    function autoLabel() {
+      var guessed = BAO.lang.labelOf(BAO.lang.guess(fieldName.input.value));
+      return 'Automatisch nach dem Namen' + (guessed ? ' (' + guessed + ')' : ' (nicht erkannt)');
+    }
+    var fieldLang = ui.selectField({
+      label: 'Sprache der Einträge', value: data.lang || '',
+      options: [{ value: '', label: autoLabel() }]
+        .concat(BAO.lang.LANGUAGES.map(function (l) { return { value: l.code, label: l.label }; }))
+        .concat([{ value: BAO.lang.OTHER, label: 'Andere Sprache oder kein Sprachfach' }])
+    });
+    var langSelect = util.$('select', fieldLang);
+    fieldLang.appendChild(h('span.hint', {
+      text: 'Bestimmt die Artikelfarben (le, la · el, la · der, die, das) und die Aussprache durch Vorleseprogramme.'
+    }));
+    fieldName.input.addEventListener('input', function () { langSelect.options[0].textContent = autoLabel(); });
+
     var chosen = { color: data.color, soft: data.colorSoft };
     var swatches = h('div.row');
     PALETTE.forEach(function (entry) {
-      var button = h('button.btn.btn--icon', {
+      var button = h('button.btn.btn--icon.color-swatch', {
         type: 'button',
-        title: 'Farbe wählen',
-        'aria-label': 'Farbe wählen',
+        title: entry.name,
+        'aria-label': entry.name,
         style: { background: entry.color, 'border-color': entry.color, width: '34px', 'min-height': '30px' },
         onclick: function () {
           chosen = { color: entry.color, soft: entry.soft };
@@ -16937,7 +17990,8 @@ body { position: relative; }
           button.setAttribute('aria-pressed', 'true');
         }
       });
-      button.setAttribute('aria-pressed', entry.color === data.color ? 'true' : 'false');
+      button.setAttribute('aria-pressed',
+        entry.color === data.color || entry.was === data.color ? 'true' : 'false');
       swatches.appendChild(button);
     });
 
@@ -16947,6 +18001,7 @@ body { position: relative; }
       width: '520px',
       initialFocus: 'input',
       body: h('div.stack', {}, h('div.grid2', {}, fieldName, fieldShort),
+        fieldLang,
         h('div.field', {}, h('label', { text: 'Farbe' }), swatches)),
       actions: [
         { label: 'Abbrechen', value: null, kind: 'ghost' },
@@ -16958,6 +18013,7 @@ body { position: relative; }
             var values = {
               name: name,
               short: (fieldShort.input.value.trim() || name.slice(0, 2)).toUpperCase().slice(0, 3),
+              lang: langSelect.value,
               color: chosen.color, colorSoft: chosen.soft
             };
             BAO.store.commit(isNew ? 'Fach angelegt' : 'Fach bearbeitet', function (draft) {
@@ -17303,32 +18359,35 @@ body { position: relative; }
         h('span.chip.chip--outline', { text: group.schoolYear }),
         group.archived ? h('span.chip.chip--st-archived', {}, h('i.dot'), 'archiviert') : null,
         h('span.hint', { text: summary }),
-        h('span.spacer'),
-        h('button.btn.btn--sm', {
-          type: 'button', text: 'Öffnen',
-          onclick: function () { app.setContext(subject.id, group.id); app.go('wortschatz'); }
-        }),
-        h('button.btn.btn--sm', {
-          type: 'button', text: 'Ins nächste Schuljahr',
-          title: 'Jahrgangsstufe erhöhen und den Bestand mitnehmen',
-          onclick: function () { promoteGroup(group); }
-        }),
-        h('button.btn.btn--ghost.btn--sm.btn--icon', {
-          type: 'button', title: 'Lerngruppe bearbeiten', onclick: function () { editGroup(group, subject.id); }
-        }, ui.icon('edit', 15)),
-        h('button.btn.btn--ghost.btn--sm.btn--icon', {
-          type: 'button', title: group.archived ? 'Aus dem Archiv holen' : 'Archivieren',
-          onclick: function () {
-            BAO.store.commit(group.archived ? 'Lerngruppe reaktiviert' : 'Lerngruppe archiviert', function (draft) {
-              var target = select.group(draft, group.id);
-              if (target) target.archived = !target.archived;
-            });
-            BAO.toast.undoable(group.archived ? 'Lerngruppe ist wieder aktiv.' : 'Lerngruppe archiviert.');
-          }
-        }, group.archived ? '↺' : ui.icon('archive', 15)),
-        h('button.btn.btn--ghost.btn--sm.btn--icon', {
-          type: 'button', title: 'Lerngruppe löschen', onclick: function () { removeGroup(group); }
-        }, ui.icon('trash', 15))
+        // Die Aktionen bleiben beisammen: Wird die Zeile eng, rücken sie
+        // gemeinsam in die nächste – ein einzelner Knopf bleibt nicht zurück.
+        h('div.grp__actions', {},
+          h('button.btn.btn--sm', {
+            type: 'button', text: 'Öffnen',
+            onclick: function () { app.setContext(subject.id, group.id); app.go('wortschatz'); }
+          }),
+          h('button.btn.btn--sm', {
+            type: 'button', text: 'Ins nächste Schuljahr',
+            title: 'Jahrgangsstufe erhöhen und den Bestand mitnehmen',
+            onclick: function () { promoteGroup(group); }
+          }),
+          h('button.btn.btn--ghost.btn--sm.btn--icon', {
+            type: 'button', title: 'Lerngruppe bearbeiten', onclick: function () { editGroup(group, subject.id); }
+          }, ui.icon('edit', 15)),
+          h('button.btn.btn--ghost.btn--sm.btn--icon', {
+            type: 'button', title: group.archived ? 'Aus dem Archiv holen' : 'Archivieren',
+            onclick: function () {
+              BAO.store.commit(group.archived ? 'Lerngruppe reaktiviert' : 'Lerngruppe archiviert', function (draft) {
+                var target = select.group(draft, group.id);
+                if (target) target.archived = !target.archived;
+              });
+              BAO.toast.undoable(group.archived ? 'Lerngruppe ist wieder aktiv.' : 'Lerngruppe archiviert.');
+            }
+          }, group.archived ? '↺' : ui.icon('archive', 15)),
+          h('button.btn.btn--ghost.btn--sm.btn--icon', {
+            type: 'button', title: 'Lerngruppe löschen', onclick: function () { removeGroup(group); }
+          }, ui.icon('trash', 15))
+        )
       ),
       group.note ? h('div.hint', { text: group.note }) : null,
       h('details.form-more', {},
@@ -17465,6 +18524,98 @@ body { position: relative; }
       return h('div.note', { dataset: { backup: 'open' }, text: 'Letzte Sicherungsdatei: ' + when + '. Seitdem gibt es Änderungen.' });
     }
     return h('div.note.note--ok', { dataset: { backup: 'ok' }, text: 'Alles gesichert – Sicherungsdatei vom ' + when + '.' });
+  }
+
+  /* --- Von selbst in einen Ordner --------------------------------------------------- */
+
+  function chooseBackupFolder() {
+    BAO.autoBackup.chooseFolder().then(function (result) {
+      var folder = BAO.autoBackup.info().folder;
+      if (result.ok) {
+        BAO.toast.ok('Ab jetzt schreibt die App die Sicherungsdatei von selbst in den Ordner „' + folder + '“.',
+          { timeout: 7000 });
+      } else if (result.denied) {
+        BAO.toast.show('Ohne Freigabe kann die App nicht in den Ordner „' + folder + '“ schreiben.');
+      } else if (!result.cancelled) {
+        BAO.toast.error('Der Ordner ließ sich nicht einrichten. ' + (result.error || ''));
+      }
+    });
+  }
+
+  /**
+   * Der Abschnitt „Von selbst in einen Ordner“ der Sicherungskarte: Was gilt
+   * gerade, und was lässt sich tun?
+   */
+  function autoBackupBlock(app) {
+    var auto = BAO.autoBackup.info();
+    var heading = h('span.label', { text: 'Von selbst in einen Ordner' });
+    if (!auto.supported) {
+      return h('div.autobackup', { dataset: { auto: 'unsupported' } }, heading,
+        h('p.hint', {
+          text: 'Dieser Browser kann nicht selbst in einen Ordner schreiben – das geht in Chrome und Edge. '
+            + 'Hier bleibt es bei der Datei im Download-Ordner.'
+        }));
+    }
+    if (!auto.folder) {
+      return h('div.autobackup', { dataset: { auto: 'off' } }, heading,
+        h('p.hint', {
+          text: 'Einmal einen Ordner wählen – am besten auf dem Stick oder in der Schul-Cloud. Die App schreibt '
+            + 'die Sicherungsdatei dann selbst hinein, sobald sich etwas geändert hat: je Tag eine Datei, die jüngsten '
+            + BAO.autoBackup.KEEP_FILES + ' bleiben liegen.'
+        }),
+        h('button.btn.btn--wide', { type: 'button', text: 'Ordner wählen …', onclick: chooseBackupFolder }));
+    }
+
+    var name = '„' + auto.folder + '“';
+    var note;
+    var primary = null;
+    if (auto.permission === 'granted' && !auto.error) {
+      note = h('div.note.note--ok', {},
+        h('strong', { text: 'Die App sichert von selbst in den Ordner ' + name + '. ' }),
+        auto.lastFile ? 'Zuletzt geschrieben: ' + auto.lastFile + ', ' + util.relativeDate(auto.lastWriteAt) + '.'
+          : 'Geschrieben wird, sobald sich etwas geändert hat.',
+        auto.remembered ? null : ' Merken konnte sich der Browser den Ordner nicht – nach dem Schließen muss er neu gewählt werden.');
+      primary = h('button.btn', {
+        type: 'button', text: 'Jetzt schreiben', title: 'Sicherungsdatei jetzt in den Ordner schreiben (Strg + S)',
+        onclick: function () { app.backupNow(); }
+      });
+    } else if (auto.permission === 'granted') {
+      note = h('div.note.note--warn', {},
+        h('strong', { text: 'In den Ordner ' + name + ' ließ sich nicht schreiben. ' }), auto.error);
+      primary = h('button.btn.btn--primary', {
+        type: 'button', text: 'Noch einmal versuchen', onclick: function () { app.backupNow(); }
+      });
+    } else {
+      note = h('div.note.note--warn', {},
+        h('strong', { text: 'Der Ordner ' + name + ' braucht wieder die Freigabe. ' }),
+        auto.permission === 'denied'
+          ? 'Sie wurde abgelehnt. Solange sie fehlt, schreibt die App nicht von selbst.'
+          : 'Nach einem Neustart fragt der Browser erneut – es sei denn, du erlaubst es in seiner Rückfrage dauerhaft. '
+            + 'Solange die Freigabe fehlt, schreibt die App nicht von selbst.');
+      primary = h('button.btn.btn--primary', {
+        type: 'button', text: 'Ordner wieder freigeben',
+        onclick: function () {
+          BAO.autoBackup.grant().then(function (result) {
+            if (result.ok) BAO.toast.ok('Freigegeben – die Sicherungsdatei ist geschrieben.');
+            else if (result.denied) BAO.toast.show('Die Freigabe wurde nicht erteilt.');
+            else if (result.error) BAO.toast.error(result.error);
+          });
+        }
+      });
+    }
+    return h('div.autobackup', { dataset: { auto: auto.error && auto.permission === 'granted' ? 'error' : auto.permission } },
+      heading, note,
+      h('div.row', {},
+        primary,
+        h('button.btn', { type: 'button', text: 'Anderen Ordner wählen …', onclick: chooseBackupFolder }),
+        h('button.btn.btn--ghost', {
+          type: 'button', text: 'Nicht mehr von selbst sichern',
+          onclick: function () {
+            BAO.autoBackup.forget().then(function () {
+              BAO.toast.show('Die App schreibt nicht mehr von selbst. Die Dateien im Ordner bleiben liegen.');
+            });
+          }
+        })));
   }
 
   /** Wie voll ist der Speicher des Browsers? Handschrift braucht am meisten Platz. */
@@ -17724,13 +18875,40 @@ body { position: relative; }
   /* --- CSV-Import ---------------------------------------------------------------- */
 
   function showCsvDialog(text, ctx) {
-    var parsed = BAO.csv.parse(text);
-    if (!parsed.rows.length) { BAO.toast.error('Die CSV-Datei enthält keine Daten.'); return; }
+    if (!BAO.csv.parse(text).rows.length) { BAO.toast.error('Die CSV-Datei enthält keine Daten.'); return; }
 
-    var hasHeader = BAO.csv.looksLikeHeader(parsed.rows[0]);
-    var header = hasHeader ? parsed.rows[0] : parsed.rows[0].map(function (_, i) { return 'Spalte ' + (i + 1); });
-    var dataRows = hasHeader ? parsed.rows.slice(1) : parsed.rows;
-    var mapping = hasHeader ? BAO.csv.guessMapping(parsed.rows[0]) : { term: 0, translation: 1 };
+    // Sprache und Name des Fachs helfen bei Überschriften wie „Französisch;Deutsch“.
+    var context = { lang: BAO.lang.ofSubject(ctx.subject), subjectName: ctx.subject.name };
+    var detected = BAO.csv.detectDelimiter(text);
+    var plan = { delimiter: detected, hasHeader: false, header: [], dataRows: [], mapping: {}, skipDuplicates: true };
+
+    /* Liest die Datei mit diesem Trennzeichen neu. hasHeader: true/false legt
+       fest, ob die erste Zeile Überschrift ist; ohne Angabe entscheidet die App. */
+    function read(delimiter, hasHeader) {
+      var rows = BAO.csv.parse(text, delimiter).rows;
+      var first = rows[0] || [];
+      var width = rows.reduce(function (max, row) { return Math.max(max, row.length); }, 0);
+      plan.delimiter = delimiter;
+      plan.hasHeader = hasHeader === undefined ? BAO.csv.looksLikeHeader(first, context) : hasHeader;
+      plan.header = [];
+      for (var i = 0; i < width; i++) {
+        plan.header.push(plan.hasHeader && first[i] ? first[i] : 'Spalte ' + (i + 1));
+      }
+      plan.dataRows = plan.hasHeader ? rows.slice(1) : rows;
+      if (plan.hasHeader) plan.mapping = BAO.csv.guessMapping(first, context);
+      else plan.mapping = width > 1 ? { term: 0, translation: 1 } : { term: 0 };
+    }
+
+    function outcomeNow() {
+      var state = BAO.store.getState();
+      var unitId = util.$('select', fieldUnit).value;
+      var unit = unitId ? select.unit(state, unitId) : null;
+      return BAO.csv.toLexemes(plan.dataRows, plan.mapping, {
+        subjectId: ctx.subject.id, groupId: ctx.group.id,
+        status: util.$('select', fieldStatus).value,
+        unitId: unitId, schoolYear: unit ? unit.schoolYear : ctx.group.schoolYear
+      }, select.lexemesOfGroup(state, ctx.group.id), { skipDuplicates: plan.skipDuplicates });
+    }
 
     var fieldStatus = ui.selectField({ label: 'Status für alle neuen Einträge', value: 'new', options: ui.statusOptions() });
     var fieldUnit = ui.selectField({
@@ -17738,81 +18916,144 @@ body { position: relative; }
       options: ui.unitOptions(BAO.store.getState(), ctx.group.id)
     });
 
+    var fieldDelimiter = ui.selectField({
+      label: 'Trennzeichen', value: detected,
+      options: BAO.csv.DELIMITERS.map(function (d) {
+        return { value: d.char, label: d.label + (d.char === detected ? ' (erkannt)' : '') };
+      }),
+      onChange: function (value) { read(value); renderAll(); }
+    });
+
+    function checkRow(label, onChange) {
+      var id = util.uid('chk');
+      var box = h('input', { type: 'checkbox', id: id, onchange: function () { onChange(box.checked); } });
+      var caption = h('label', { for: id, text: label });
+      return { row: h('div.toggle-row', {}, box, caption), box: box, caption: caption };
+    }
+    var headerToggle = checkRow('Erste Zeile ist Überschrift', function (checked) {
+      read(plan.delimiter, checked);
+      renderAll();
+    });
+    var duplicateToggle = checkRow('Dubletten überspringen', function (checked) {
+      plan.skipDuplicates = checked;
+      renderSummary();
+    });
+
     var mappingGrid = h('div.grid3');
     var previewWrap = h('div.table-wrap');
+    var summary = h('div.note', { role: 'status' });
 
-    function refreshPreview() {
-      util.clear(previewWrap);
-      var fields = Object.keys(mapping).filter(function (key) { return mapping[key] !== null && mapping[key] !== undefined; });
-      var table = h('table.mini', {},
-        h('thead', {}, h('tr', {}, fields.map(function (f) { return h('th', { text: BAO.csv.FIELD_LABELS[f] }); }))),
-        h('tbody', {}, dataRows.slice(0, 5).map(function (row) {
-          return h('tr', {}, fields.map(function (f) { return h('td', { text: row[mapping[f]] || '' }); }));
-        }))
-      );
-      previewWrap.appendChild(table);
+    function renderMapping() {
+      util.clear(mappingGrid);
+      Object.keys(BAO.csv.FIELD_LABELS).forEach(function (field) {
+        var options = [{ value: '', label: '– nicht übernehmen –' }].concat(plan.header.map(function (name, index) {
+          return { value: String(index), label: name };
+        }));
+        mappingGrid.appendChild(ui.selectField({
+          label: BAO.csv.FIELD_LABELS[field] + (field === 'term' ? ' *' : ''),
+          value: plan.mapping[field] === undefined ? '' : String(plan.mapping[field]),
+          options: options,
+          onChange: function (value) {
+            if (value === '') delete plan.mapping[field];
+            else plan.mapping[field] = parseInt(value, 10);
+            renderPreview();
+            renderSummary();
+          }
+        }));
+      });
     }
 
-    Object.keys(BAO.csv.FIELD_LABELS).forEach(function (field) {
-      var options = [{ value: '', label: '– nicht übernehmen –' }].concat(header.map(function (name, index) {
-        return { value: String(index), label: name };
-      }));
-      mappingGrid.appendChild(ui.selectField({
-        label: BAO.csv.FIELD_LABELS[field] + (field === 'term' ? ' *' : ''),
-        value: mapping[field] === undefined ? '' : String(mapping[field]),
-        options: options,
-        onChange: function (value) {
-          if (value === '') delete mapping[field];
-          else mapping[field] = parseInt(value, 10);
-          refreshPreview();
+    function renderPreview() {
+      util.clear(previewWrap);
+      var fields = Object.keys(BAO.csv.FIELD_LABELS).filter(function (key) {
+        return plan.mapping[key] !== null && plan.mapping[key] !== undefined;
+      });
+      previewWrap.appendChild(h('table.mini', {},
+        h('thead', {}, h('tr', {}, fields.map(function (f) { return h('th', { text: BAO.csv.FIELD_LABELS[f] }); }))),
+        h('tbody', {}, plan.dataRows.slice(0, 5).map(function (row) {
+          return h('tr', {}, fields.map(function (f) { return h('td', { text: row[plan.mapping[f]] || '' }); }));
+        }))
+      ));
+    }
+
+    function renderSummary() {
+      var parts = [plan.dataRows.length + ' ' + util.plural(plan.dataRows.length, 'Zeile', 'Zeilen')];
+      if (plan.mapping.term === undefined) {
+        parts.push('noch keine Spalte für das Zielwort');
+        duplicateToggle.row.hidden = true;
+      } else {
+        var outcome = outcomeNow();
+        var doubles = outcome.duplicates.length;
+        parts.push(outcome.entries.length + ' ' + util.plural(outcome.entries.length, 'wird', 'werden') + ' importiert');
+        if (doubles) {
+          parts.push(doubles + ' gibt es in der Lerngruppe oder weiter oben in der Datei schon');
         }
-      }));
-    });
-    refreshPreview();
+        if (outcome.skipped) parts.push(outcome.skipped + ' ohne Zielwort');
+        duplicateToggle.row.hidden = !doubles;
+        duplicateToggle.caption.textContent = 'Dubletten überspringen (' + doubles + ')';
+      }
+      summary.textContent = parts.join(' · ');
+    }
+
+    function renderAll() {
+      headerToggle.box.checked = plan.hasHeader;
+      duplicateToggle.box.checked = plan.skipDuplicates;
+      renderMapping();
+      renderPreview();
+      renderSummary();
+    }
+
+    read(detected);
+    renderAll();
+    util.$('select', fieldStatus).addEventListener('change', renderSummary);
 
     return BAO.modal.open({
       title: 'CSV-Datei einlesen',
-      subtitle: dataRows.length + ' Datenzeilen erkannt · Trennzeichen „'
-        + (parsed.delimiter === '\t' ? 'Tabulator' : parsed.delimiter) + '“'
-        + (hasHeader ? ' · mit Kopfzeile' : ' · ohne Kopfzeile'),
+      subtitle: 'Trennzeichen, Überschrift und Spalten lassen sich vor dem Import prüfen.',
       width: '760px',
       body: h('div.stack', {},
         h('div.note', {
           text: 'Die Einträge werden der Lerngruppe ' + ctx.group.name + ' (' + ctx.subject.name + ') hinzugefügt.'
         }),
+        h('div.grid2', {}, fieldDelimiter,
+          h('div.field', { style: { 'justify-content': 'flex-end', 'padding-bottom': '9px' } }, headerToggle.row)),
         h('div.grid2', {}, fieldStatus, fieldUnit),
+        summary,
+        duplicateToggle.row,
+        h('div.field', {}, h('label', { text: 'Vorschau' }), previewWrap),
         h('details.form-more', { open: true },
           h('summary', { text: 'Spaltenzuordnung prüfen' }),
           mappingGrid
-        ),
-        h('div.field', {}, h('label', { text: 'Vorschau' }), previewWrap)
+        )
       ),
       actions: [
         { label: 'Abbrechen', value: null, kind: 'ghost' },
         {
           label: 'Einträge importieren', kind: 'primary',
           onSelect: function () {
-            if (mapping.term === undefined) {
+            if (plan.mapping.term === undefined) {
               BAO.toast.error('Bitte eine Spalte für das Zielwort zuordnen.');
               return false;
             }
-            var state = BAO.store.getState();
-            var unitId = util.$('select', fieldUnit).value;
-            var unit = unitId ? select.unit(state, unitId) : null;
-            var outcome = BAO.csv.toLexemes(dataRows, mapping, {
-              subjectId: ctx.subject.id, groupId: ctx.group.id,
-              status: util.$('select', fieldStatus).value,
-              unitId: unitId, schoolYear: unit ? unit.schoolYear : ctx.group.schoolYear
-            }, select.lexemesOfGroup(state, ctx.group.id));
-
-            if (!outcome.entries.length) { BAO.toast.error('Keine Zeile enthielt ein Zielwort.'); return false; }
+            var outcome = outcomeNow();
+            var doubles = outcome.duplicates.length;
+            if (!outcome.entries.length) {
+              BAO.toast.error(doubles
+                ? 'Alle Zeilen gibt es in dieser Lerngruppe schon. Ohne den Haken bei „Dubletten überspringen“ werden sie trotzdem importiert.'
+                : 'Keine Zeile enthielt ein Zielwort.');
+              return false;
+            }
 
             BAO.store.commit(outcome.entries.length + ' Einträge importiert', function (draft) {
               outcome.entries.forEach(function (entry) { draft.lexemes.push(entry); });
             });
-            var message = outcome.entries.length + ' Einträge importiert.';
-            if (outcome.duplicates.length) message += ' ' + outcome.duplicates.length + ' davon gibt es bereits ähnlich.';
-            if (outcome.skipped) message += ' ' + outcome.skipped + ' Zeilen ohne Zielwort übersprungen.';
+            var message = outcome.entries.length + ' ' + util.plural(outcome.entries.length, 'Eintrag', 'Einträge') + ' importiert.';
+            if (doubles) {
+              message += plan.skipDuplicates
+                ? ' ' + doubles + ' ' + util.plural(doubles, 'Dublette', 'Dubletten') + ' übersprungen.'
+                : ' ' + doubles + ' davon gibt es bereits ähnlich.';
+            }
+            if (outcome.skipped) message += ' ' + outcome.skipped + ' ' + util.plural(outcome.skipped, 'Zeile', 'Zeilen') + ' ohne Zielwort übersprungen.';
             BAO.toast.undoable(message, { timeout: 12000 });
             return true;
           }
@@ -17997,6 +19238,7 @@ body { position: relative; }
             type: 'button', title: 'Sicherungsdatei erstellen (Strg + S)', onclick: exportAll
           }, ui.icon('download', 16), 'Alle Daten exportieren'),
           h('span.hint', { text: 'Geht von überall mit Strg + S oder einem Klick auf den Sicherungsstand unten in der Fußzeile.' }),
+          autoBackupBlock(app),
           h('button.btn.btn--wide', {
             type: 'button',
             text: ctx.group ? 'Wortschatz von ' + ctx.group.name + ' als CSV' : 'CSV-Export (Lerngruppe wählen)',
@@ -18041,8 +19283,8 @@ body { position: relative; }
         h('div.card__head', {}, h('h2', { text: 'Wortschatzliste als CSV einlesen' })),
         h('div.card__body.stack', {},
           h('p', {
-            text: 'Für vorhandene Listen aus Tabellenprogrammen. Trennzeichen und Spalten werden erkannt '
-              + 'und lassen sich vor dem Import prüfen.'
+            text: 'Für vorhandene Listen aus Tabellenprogrammen. Trennzeichen, Überschrift und Spalten werden '
+              + 'erkannt und lassen sich vor dem Import prüfen. Was es schon gibt, wird übersprungen.'
           }),
           h('button.btn.btn--wide', {
             type: 'button',
@@ -18054,7 +19296,7 @@ body { position: relative; }
           }),
           h('span.hint', {
             text: 'Erkannte Spaltennamen: Zielwort, Artikel, Deutsch, Wortverbindung, Chunk, Erklärung, '
-              + 'Beispiel, Aussprache, Thema, Tags, Niveau, Status.'
+              + 'Beispiel, Aussprache, Thema, Tags, Niveau, Status – oder die Namen der Sprachen („Französisch“, „Deutsch“).'
           })
         )
       )
@@ -18169,6 +19411,10 @@ body { position: relative; }
   };
 
   function isQuiet(meta) {
+    // Der Vermerk „gesichert“ ändert nur Fußzeile und Datenansicht. Er fällt
+    // auch von selbst an, während jemand schreibt oder tippt – die Ansicht
+    // darunter darf er nicht neu aufbauen.
+    if (meta.label === 'Sicherung erstellt' && meta.reason === 'commit') return current.path !== 'daten';
     var quiet = QUIET_LABELS[meta.label];
     if (!quiet) return false;
     if (meta.reason === 'commit') return true;
@@ -18195,9 +19441,16 @@ body { position: relative; }
     return (isSimple() && route.simpleLabel) ? route.simpleLabel : route.label;
   }
 
+  /* Eine verstümmelte Adresse („#/wortbank/100%“) darf den Start nicht
+     aufhalten: Was sich nicht entschlüsseln lässt, bleibt stehen, wie es ist –
+     und führt, weil es zu nichts passt, zur Startseite. */
+  function decodePart(part) {
+    try { return decodeURIComponent(part); } catch (err) { return part; }
+  }
+
   function parseHash() {
     var hash = String(window.location.hash || '').replace(/^#\/?/, '');
-    var parts = hash.split('/').filter(Boolean).map(decodeURIComponent);
+    var parts = hash.split('/').filter(Boolean).map(decodePart);
     var path = parts[0] || homePath();
     var route = ROUTES.filter(function (r) { return r.path === path; })[0];
     if (!route) route = ROUTES.filter(function (r) { return r.path === homePath(); })[0] || ROUTES[0];
@@ -18447,6 +19700,9 @@ body { position: relative; }
     }
     mountedView = view || null;
 
+    // Liegen Meldungen und Dialoge gerade im Vollbild einer Fläche, die jetzt
+    // abgebaut wird, kommen sie vorher heraus (siehe ui/layers.js).
+    BAO.layers.release(host);
     util.clear(host);
     if (!view) {
       host.appendChild(h('div.view', {}, ui.emptyState({
@@ -18476,6 +19732,8 @@ body { position: relative; }
     renderBackupState();
     current.lastPath = current.path;
     if (main) main.scrollTop = viewScrollTop[current.path] || 0;
+    ui.linkLabels(host);
+    BAO.layers.sync();
     restoreFocus(host, focusMemo);
   }
 
@@ -18506,7 +19764,7 @@ body { position: relative; }
     });
     var list = h('div.palette__list');
     var backdrop = h('div.palette-backdrop', {},
-      h('div.palette', {}, input, list,
+      h('div.palette', { role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Schnellsuche' }, input, list,
         h('div.palette__hint', {},
           h('span', {}, h('kbd', { text: '↑ ↓' }), ' Auswahl'),
           h('span', {}, h('kbd', { text: 'Enter' }), ' Öffnen'),
@@ -18587,7 +19845,7 @@ body { position: relative; }
     backdrop.addEventListener('mousedown', function (event) { if (event.target === backdrop) closeSearch(); });
 
     paletteNode = backdrop;
-    document.getElementById('overlay-root').appendChild(backdrop);
+    BAO.layers.root('palette-root').appendChild(backdrop);
     refresh();
     input.focus();
   }
@@ -18833,8 +20091,35 @@ body { position: relative; }
 
   /* --- Sicherungsdatei ---------------------------------------------------------- */
 
-  function backupNow() {
-    return BAO.views.data.exportAll();
+  /**
+   * Strg + S, der Klick in der Fußzeile, „Jetzt sichern“ in der Erinnerung:
+   * Ist ein Ordner für die Sicherung gewählt, wird dorthin geschrieben – und
+   * eine fehlende Freigabe gleich mit zurückgeholt, denn Klick und Tastendruck
+   * sind der Anlass, den der Browser dafür verlangt. Sonst entsteht wie
+   * bisher eine Datei im Download-Ordner.
+   *
+   * options.download: immer als Datei herunterladen. Das gilt auch von selbst,
+   * solange der Bestand angehalten ist – dann zählt die Datei in der Hand,
+   * und in den Ordner wird nichts geschrieben, was dort Gutes ersetzen könnte.
+   */
+  function backupNow(options) {
+    var auto = BAO.autoBackup.info();
+    if ((options && options.download) || !auto.folder || auto.permission === 'denied' || BAO.store.hold()) {
+      return BAO.views.data.exportAll();
+    }
+    var writing = auto.permission === 'granted' ? BAO.autoBackup.writeNow() : BAO.autoBackup.grant();
+    return writing.then(function (result) {
+      if (result.ok) {
+        BAO.toast.ok('Sicherungsdatei im Ordner „' + auto.folder + '“ geschrieben.');
+      } else if (result.denied) {
+        BAO.toast.show('Ohne Freigabe des Ordners „' + auto.folder + '“ wird nicht von selbst gesichert.',
+          { actionLabel: 'Als Datei herunterladen', onAction: BAO.views.data.exportAll, timeout: 12000 });
+      } else {
+        BAO.toast.error('Die Sicherungsdatei ließ sich nicht in den Ordner „' + auto.folder + '“ schreiben. '
+          + (result.error || ''), { actionLabel: 'Als Datei herunterladen', onAction: BAO.views.data.exportAll });
+      }
+      return result;
+    });
   }
 
   /** Zeigt in der Fußzeile, wie es um die Sicherungsdatei steht. */
@@ -18842,13 +20127,27 @@ body { position: relative; }
     var node = document.querySelector('[data-bind="backup-state"]');
     if (!node) return;
     var info = BAO.backup.status(BAO.store.getState());
-    var label = BAO.backup.statusLabel(info);
+    var auto = BAO.autoBackup.info();
+    var waiting = !!auto.folder && auto.permission === 'prompt';
+    var failed = !!auto.folder && !!auto.error && !waiting;
+    var label = waiting ? 'Ordner für die Sicherung freigeben'
+      : (failed ? 'Sicherung in den Ordner gescheitert' : BAO.backup.statusLabel(info));
     if (node.textContent !== label) node.textContent = label;
-    node.dataset.backup = info.due ? 'due' : (info.dirty ? 'open' : 'ok');
-    node.title = (info.due
-      ? 'Seit ' + info.unsavedDays + ' Tagen gibt es Änderungen ohne Sicherungsdatei. '
-      : (info.dirty ? 'Es gibt Änderungen, die noch in keiner Sicherungsdatei stehen. ' : ''))
-      + 'Klick: Sicherungsdatei jetzt erstellen (Strg + S)';
+    node.dataset.backup = (info.due || waiting || failed) ? 'due' : (info.dirty ? 'open' : 'ok');
+    node.dataset.auto = auto.folder ? auto.permission : '';
+    if (waiting) {
+      node.title = 'Nach dem Neustart des Browsers braucht der Ordner „' + auto.folder
+        + '“ wieder die Freigabe. Klick: freigeben und sichern (Strg + S)';
+    } else if (failed) {
+      node.title = auto.error + ' Klick: noch einmal versuchen (Strg + S)';
+    } else {
+      node.title = (info.due
+        ? 'Seit ' + info.unsavedDays + ' Tagen gibt es Änderungen ohne Sicherungsdatei. '
+        : (info.dirty ? 'Es gibt Änderungen, die noch in keiner Sicherungsdatei stehen. ' : ''))
+        + (auto.folder && auto.permission === 'granted'
+          ? 'Die App schreibt von selbst in den Ordner „' + auto.folder + '“. Klick: jetzt schreiben (Strg + S)'
+          : 'Klick: Sicherungsdatei jetzt erstellen (Strg + S)');
+    }
   }
 
   /**
@@ -18864,7 +20163,7 @@ body { position: relative; }
     BAO.toast.show(info.never
       ? 'Es gibt noch keine Sicherungsdatei. Alle Daten liegen nur in diesem Browser.'
       : 'Seit ' + info.unsavedDays + ' Tagen gibt es Änderungen ohne Sicherungsdatei.',
-      { actionLabel: 'Jetzt sichern', onAction: backupNow, timeout: 14000 });
+      { actionLabel: 'Jetzt sichern', onAction: function () { backupNow(); }, timeout: 14000 });
   }
 
   /* --- Dateien ins Fenster ziehen ------------------------------------------------ */
@@ -18980,6 +20279,11 @@ body { position: relative; }
           : 'Wortschatz für den Unterricht';
       }
       renderBackupState();
+      // Die Helligkeit gehört zum Bestand: Nach Rückgängig, einem Import oder
+      // einer Änderung im zweiten Fenster gilt sie sofort, nicht erst beim Neustart.
+      if (document.documentElement.dataset.theme !== (nextState.settings.theme || 'auto')) {
+        applyTheme(nextState.settings.theme);
+      }
       if (isQuiet(meta)) return;
       scheduleRender();
     });
@@ -18998,6 +20302,20 @@ body { position: relative; }
     // Solange darüber noch nicht entschieden ist, wäre die Erinnerung an
     // die Sicherungsdatei nur Lärm.
     if (!BAO.store.hold()) remindBackup();
+    // Die Sicherung in den gewählten Ordner: Der Verweis darauf liegt in der
+    // Datenbank des Browsers und ist erst einen Augenblick später gelesen.
+    var closeWaiting = null;
+    BAO.autoBackup.subscribe(function (auto) {
+      renderBackupState();
+      if (current.path === 'daten') scheduleRender();
+      if (closeWaiting && auto.permission !== 'prompt') { closeWaiting(); closeWaiting = null; }
+    });
+    BAO.autoBackup.init().then(function (auto) {
+      if (!auto.folder || auto.permission !== 'prompt' || BAO.store.hold()) return;
+      closeWaiting = BAO.toast.show('Die Sicherung in den Ordner „' + auto.folder + '“ wartet: '
+        + 'Nach dem Neustart des Browsers braucht der Ordner wieder die Freigabe.',
+        { actionLabel: 'Freigeben', onAction: function () { backupNow(); }, timeout: 20000 });
+    });
     if (!storage.available) {
       BAO.toast.error('Der Browser erlaubt keine dauerhafte lokale Speicherung. '
         + 'Bitte exportiere deine Daten vor dem Schließen im Bereich „Daten“.', { timeout: 0 });
