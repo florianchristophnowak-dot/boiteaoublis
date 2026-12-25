@@ -647,6 +647,7 @@ boite-a-oublis/
 ├── tests/
 │   ├── unit/                     schnelle Tests der reinen Logik, ohne Browser
 │   └── e2e.mjs                   Durchlauf der Bedienabläufe im echten Browser
+├── .github/workflows/pruefung.yml   lässt GitHub bei jeder Änderung alles prüfen
 ├── package.json, package-lock.json  Befehle und die festgelegte Playwright-Version
 └── docs/datenmodell.md           Referenz des Datenmodells
 ```
@@ -761,6 +762,9 @@ npm run test:unit   # ohne Browser: die reine Logik, in unter einer Sekunde
 npm test            # die schnellen Tests und danach mehr als 500 Prüfungen im Browser
 npm test -- 14l 14m # die schnellen Tests und nur die genannten Abschnitte des Browserlaufs
 ```
+
+Auf GitHub läuft all das von selbst: `.github/workflows/pruefung.yml` prüft jeden Pull Request und jeden
+Stand der Hauptlinie und hebt die Bildschirmfotos auf, wenn etwas fehlschlägt.
 
 **Die schnellen Tests** (`tests/unit/`) laden die Bausteine der App ohne Browser und prüfen, was sich ohne
 Oberfläche entscheiden lässt: die Erkennung von Trennzeichen, Überschriften und Dubletten beim CSV-Import,

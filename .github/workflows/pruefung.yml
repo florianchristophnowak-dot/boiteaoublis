@@ -1,0 +1,53 @@
+# Prüft jeden Pull Request und jeden Stand der Hauptlinie:
+# Selbstprüfung, schnelle Tests ohne Browser, Bedienabläufe im Browser.
+name: Prüfung
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruefung-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pruefen:
+    name: Selbstprüfung und Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          package-manager-cache: false
+
+      - name: Playwright nach der Sperrdatei einrichten
+        run: npm ci
+
+      - name: Chromium für die Browsertests einrichten
+        run: npx playwright install --with-deps chromium
+
+      - name: Selbstprüfung (Dateien, Syntax, Versionsnummer, Einzeldatei)
+        run: npm run check
+
+      - name: Schnelle Tests ohne Browser
+        run: npm run test:unit
+
+      - name: Bedienabläufe im Browser
+        run: npm run test:e2e
+
+      - name: Bildschirmfotos aufheben, wenn etwas fehlschlägt
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: testausgaben
+          path: tests/output/
+          if-no-files-found: ignore
+          retention-days: 7
