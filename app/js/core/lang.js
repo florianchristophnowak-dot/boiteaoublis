@@ -17,20 +17,21 @@
 
   var util = BAO.util;
 
-  /* stems: Wortanfänge, an denen der Name eines Fachs die Sprache verrät
-     (klein, ohne Akzente und Umlaute – so, wie util.fold sie liefert). */
+  /* Woran ein Name die Sprache verrät (klein, ohne Akzente und Umlaute – so,
+     wie util.fold sie liefert): stems sind Wortanfänge („franzos“ trifft
+     „Französisch“), words ganze Wörter – für Abkürzungen wie „Frz.“. */
   var LANGUAGES = [
-    { code: 'fr', label: 'Französisch', stems: ['franz', 'frz', 'french', 'francais'] },
-    { code: 'en', label: 'Englisch', stems: ['engl', 'anglais'] },
-    { code: 'es', label: 'Spanisch', stems: ['span', 'espan', 'kastil'] },
-    { code: 'it', label: 'Italienisch', stems: ['ital'] },
-    { code: 'pt', label: 'Portugiesisch', stems: ['portug'] },
-    { code: 'de', label: 'Deutsch', stems: ['deutsch', 'daz', 'daf', 'german', 'allemand'] },
-    { code: 'nl', label: 'Niederländisch', stems: ['niederl', 'nederl', 'holland'] },
-    { code: 'la', label: 'Latein', stems: ['latein', 'latin'] },
-    { code: 'ru', label: 'Russisch', stems: ['russ'] },
-    { code: 'pl', label: 'Polnisch', stems: ['poln'] },
-    { code: 'tr', label: 'Türkisch', stems: ['turk'] }
+    { code: 'fr', label: 'Französisch', stems: ['franzos', 'french', 'francais'], words: ['frz', 'franz'] },
+    { code: 'en', label: 'Englisch', stems: ['englisch', 'english', 'anglais'], words: ['engl'] },
+    { code: 'es', label: 'Spanisch', stems: ['spanisch', 'spanish', 'espanol', 'espagnol', 'kastil'], words: ['span'] },
+    { code: 'it', label: 'Italienisch', stems: ['italien', 'italian'], words: ['ital'] },
+    { code: 'pt', label: 'Portugiesisch', stems: ['portug'], words: [] },
+    { code: 'de', label: 'Deutsch', stems: ['deutsch', 'german', 'allemand'], words: ['daz', 'daf', 'dt'] },
+    { code: 'nl', label: 'Niederländisch', stems: ['niederl', 'nederl', 'holland'], words: [] },
+    { code: 'la', label: 'Latein', stems: ['latein', 'latin'], words: ['lat'] },
+    { code: 'ru', label: 'Russisch', stems: ['russisch', 'russian'], words: ['russ'] },
+    { code: 'pl', label: 'Polnisch', stems: ['polnisch', 'polish'], words: ['poln'] },
+    { code: 'tr', label: 'Türkisch', stems: ['turkisch', 'turkish', 'turkce'], words: ['turk'] }
   ];
 
   /* „Andere Sprache oder kein Sprachfach“ – das Kürzel der Norm für „unbestimmt“. */
@@ -41,14 +42,15 @@
     return found ? found.label : '';
   }
 
-  /** Sprache, die der Name eines Fachs nahelegt – oder '' ohne Anhaltspunkt. */
+  /** Sprache, die ein Name nahelegt (Fach oder Spaltenüberschrift) – oder '' ohne Anhaltspunkt. */
   function guess(name) {
     var words = util.fold(name).split(/[^a-z]+/).filter(Boolean);
     for (var i = 0; i < LANGUAGES.length; i++) {
-      var stems = LANGUAGES[i].stems;
+      var language = LANGUAGES[i];
       for (var w = 0; w < words.length; w++) {
-        for (var s = 0; s < stems.length; s++) {
-          if (words[w].indexOf(stems[s]) === 0) return LANGUAGES[i].code;
+        if (language.words.indexOf(words[w]) >= 0) return language.code;
+        for (var s = 0; s < language.stems.length; s++) {
+          if (words[w].indexOf(language.stems[s]) === 0) return language.code;
         }
       }
     }

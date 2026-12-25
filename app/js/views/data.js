@@ -305,13 +305,40 @@
   /* --- CSV-Import ---------------------------------------------------------------- */
 
   function showCsvDialog(text, ctx) {
-    var parsed = BAO.csv.parse(text);
-    if (!parsed.rows.length) { BAO.toast.error('Die CSV-Datei enthält keine Daten.'); return; }
+    if (!BAO.csv.parse(text).rows.length) { BAO.toast.error('Die CSV-Datei enthält keine Daten.'); return; }
 
-    var hasHeader = BAO.csv.looksLikeHeader(parsed.rows[0]);
-    var header = hasHeader ? parsed.rows[0] : parsed.rows[0].map(function (_, i) { return 'Spalte ' + (i + 1); });
-    var dataRows = hasHeader ? parsed.rows.slice(1) : parsed.rows;
-    var mapping = hasHeader ? BAO.csv.guessMapping(parsed.rows[0]) : { term: 0, translation: 1 };
+    // Sprache und Name des Fachs helfen bei Überschriften wie „Französisch;Deutsch“.
+    var context = { lang: BAO.lang.ofSubject(ctx.subject), subjectName: ctx.subject.name };
+    var detected = BAO.csv.detectDelimiter(text);
+    var plan = { delimiter: detected, hasHeader: false, header: [], dataRows: [], mapping: {}, skipDuplicates: true };
+
+    /* Liest die Datei mit diesem Trennzeichen neu. hasHeader: true/false legt
+       fest, ob die erste Zeile Überschrift ist; ohne Angabe entscheidet die App. */
+    function read(delimiter, hasHeader) {
+      var rows = BAO.csv.parse(text, delimiter).rows;
+      var first = rows[0] || [];
+      var width = rows.reduce(function (max, row) { return Math.max(max, row.length); }, 0);
+      plan.delimiter = delimiter;
+      plan.hasHeader = hasHeader === undefined ? BAO.csv.looksLikeHeader(first, context) : hasHeader;
+      plan.header = [];
+      for (var i = 0; i < width; i++) {
+        plan.header.push(plan.hasHeader && first[i] ? first[i] : 'Spalte ' + (i + 1));
+      }
+      plan.dataRows = plan.hasHeader ? rows.slice(1) : rows;
+      if (plan.hasHeader) plan.mapping = BAO.csv.guessMapping(first, context);
+      else plan.mapping = width > 1 ? { term: 0, translation: 1 } : { term: 0 };
+    }
+
+    function outcomeNow() {
+      var state = BAO.store.getState();
+      var unitId = util.$('select', fieldUnit).value;
+      var unit = unitId ? select.unit(state, unitId) : null;
+      return BAO.csv.toLexemes(plan.dataRows, plan.mapping, {
+        subjectId: ctx.subject.id, groupId: ctx.group.id,
+        status: util.$('select', fieldStatus).value,
+        unitId: unitId, schoolYear: unit ? unit.schoolYear : ctx.group.schoolYear
+      }, select.lexemesOfGroup(state, ctx.group.id), { skipDuplicates: plan.skipDuplicates });
+    }
 
     var fieldStatus = ui.selectField({ label: 'Status für alle neuen Einträge', value: 'new', options: ui.statusOptions() });
     var fieldUnit = ui.selectField({
@@ -319,81 +346,144 @@
       options: ui.unitOptions(BAO.store.getState(), ctx.group.id)
     });
 
+    var fieldDelimiter = ui.selectField({
+      label: 'Trennzeichen', value: detected,
+      options: BAO.csv.DELIMITERS.map(function (d) {
+        return { value: d.char, label: d.label + (d.char === detected ? ' (erkannt)' : '') };
+      }),
+      onChange: function (value) { read(value); renderAll(); }
+    });
+
+    function checkRow(label, onChange) {
+      var id = util.uid('chk');
+      var box = h('input', { type: 'checkbox', id: id, onchange: function () { onChange(box.checked); } });
+      var caption = h('label', { for: id, text: label });
+      return { row: h('div.toggle-row', {}, box, caption), box: box, caption: caption };
+    }
+    var headerToggle = checkRow('Erste Zeile ist Überschrift', function (checked) {
+      read(plan.delimiter, checked);
+      renderAll();
+    });
+    var duplicateToggle = checkRow('Dubletten überspringen', function (checked) {
+      plan.skipDuplicates = checked;
+      renderSummary();
+    });
+
     var mappingGrid = h('div.grid3');
     var previewWrap = h('div.table-wrap');
+    var summary = h('div.note', { role: 'status' });
 
-    function refreshPreview() {
-      util.clear(previewWrap);
-      var fields = Object.keys(mapping).filter(function (key) { return mapping[key] !== null && mapping[key] !== undefined; });
-      var table = h('table.mini', {},
-        h('thead', {}, h('tr', {}, fields.map(function (f) { return h('th', { text: BAO.csv.FIELD_LABELS[f] }); }))),
-        h('tbody', {}, dataRows.slice(0, 5).map(function (row) {
-          return h('tr', {}, fields.map(function (f) { return h('td', { text: row[mapping[f]] || '' }); }));
-        }))
-      );
-      previewWrap.appendChild(table);
+    function renderMapping() {
+      util.clear(mappingGrid);
+      Object.keys(BAO.csv.FIELD_LABELS).forEach(function (field) {
+        var options = [{ value: '', label: '– nicht übernehmen –' }].concat(plan.header.map(function (name, index) {
+          return { value: String(index), label: name };
+        }));
+        mappingGrid.appendChild(ui.selectField({
+          label: BAO.csv.FIELD_LABELS[field] + (field === 'term' ? ' *' : ''),
+          value: plan.mapping[field] === undefined ? '' : String(plan.mapping[field]),
+          options: options,
+          onChange: function (value) {
+            if (value === '') delete plan.mapping[field];
+            else plan.mapping[field] = parseInt(value, 10);
+            renderPreview();
+            renderSummary();
+          }
+        }));
+      });
     }
 
-    Object.keys(BAO.csv.FIELD_LABELS).forEach(function (field) {
-      var options = [{ value: '', label: '– nicht übernehmen –' }].concat(header.map(function (name, index) {
-        return { value: String(index), label: name };
-      }));
-      mappingGrid.appendChild(ui.selectField({
-        label: BAO.csv.FIELD_LABELS[field] + (field === 'term' ? ' *' : ''),
-        value: mapping[field] === undefined ? '' : String(mapping[field]),
-        options: options,
-        onChange: function (value) {
-          if (value === '') delete mapping[field];
-          else mapping[field] = parseInt(value, 10);
-          refreshPreview();
+    function renderPreview() {
+      util.clear(previewWrap);
+      var fields = Object.keys(BAO.csv.FIELD_LABELS).filter(function (key) {
+        return plan.mapping[key] !== null && plan.mapping[key] !== undefined;
+      });
+      previewWrap.appendChild(h('table.mini', {},
+        h('thead', {}, h('tr', {}, fields.map(function (f) { return h('th', { text: BAO.csv.FIELD_LABELS[f] }); }))),
+        h('tbody', {}, plan.dataRows.slice(0, 5).map(function (row) {
+          return h('tr', {}, fields.map(function (f) { return h('td', { text: row[plan.mapping[f]] || '' }); }));
+        }))
+      ));
+    }
+
+    function renderSummary() {
+      var parts = [plan.dataRows.length + ' ' + util.plural(plan.dataRows.length, 'Zeile', 'Zeilen')];
+      if (plan.mapping.term === undefined) {
+        parts.push('noch keine Spalte für das Zielwort');
+        duplicateToggle.row.hidden = true;
+      } else {
+        var outcome = outcomeNow();
+        var doubles = outcome.duplicates.length;
+        parts.push(outcome.entries.length + ' ' + util.plural(outcome.entries.length, 'wird', 'werden') + ' importiert');
+        if (doubles) {
+          parts.push(doubles + ' gibt es in der Lerngruppe oder weiter oben in der Datei schon');
         }
-      }));
-    });
-    refreshPreview();
+        if (outcome.skipped) parts.push(outcome.skipped + ' ohne Zielwort');
+        duplicateToggle.row.hidden = !doubles;
+        duplicateToggle.caption.textContent = 'Dubletten überspringen (' + doubles + ')';
+      }
+      summary.textContent = parts.join(' · ');
+    }
+
+    function renderAll() {
+      headerToggle.box.checked = plan.hasHeader;
+      duplicateToggle.box.checked = plan.skipDuplicates;
+      renderMapping();
+      renderPreview();
+      renderSummary();
+    }
+
+    read(detected);
+    renderAll();
+    util.$('select', fieldStatus).addEventListener('change', renderSummary);
 
     return BAO.modal.open({
       title: 'CSV-Datei einlesen',
-      subtitle: dataRows.length + ' Datenzeilen erkannt · Trennzeichen „'
-        + (parsed.delimiter === '\t' ? 'Tabulator' : parsed.delimiter) + '“'
-        + (hasHeader ? ' · mit Kopfzeile' : ' · ohne Kopfzeile'),
+      subtitle: 'Trennzeichen, Überschrift und Spalten lassen sich vor dem Import prüfen.',
       width: '760px',
       body: h('div.stack', {},
         h('div.note', {
           text: 'Die Einträge werden der Lerngruppe ' + ctx.group.name + ' (' + ctx.subject.name + ') hinzugefügt.'
         }),
+        h('div.grid2', {}, fieldDelimiter,
+          h('div.field', { style: { 'justify-content': 'flex-end', 'padding-bottom': '9px' } }, headerToggle.row)),
         h('div.grid2', {}, fieldStatus, fieldUnit),
+        summary,
+        duplicateToggle.row,
+        h('div.field', {}, h('label', { text: 'Vorschau' }), previewWrap),
         h('details.form-more', { open: true },
           h('summary', { text: 'Spaltenzuordnung prüfen' }),
           mappingGrid
-        ),
-        h('div.field', {}, h('label', { text: 'Vorschau' }), previewWrap)
+        )
       ),
       actions: [
         { label: 'Abbrechen', value: null, kind: 'ghost' },
         {
           label: 'Einträge importieren', kind: 'primary',
           onSelect: function () {
-            if (mapping.term === undefined) {
+            if (plan.mapping.term === undefined) {
               BAO.toast.error('Bitte eine Spalte für das Zielwort zuordnen.');
               return false;
             }
-            var state = BAO.store.getState();
-            var unitId = util.$('select', fieldUnit).value;
-            var unit = unitId ? select.unit(state, unitId) : null;
-            var outcome = BAO.csv.toLexemes(dataRows, mapping, {
-              subjectId: ctx.subject.id, groupId: ctx.group.id,
-              status: util.$('select', fieldStatus).value,
-              unitId: unitId, schoolYear: unit ? unit.schoolYear : ctx.group.schoolYear
-            }, select.lexemesOfGroup(state, ctx.group.id));
-
-            if (!outcome.entries.length) { BAO.toast.error('Keine Zeile enthielt ein Zielwort.'); return false; }
+            var outcome = outcomeNow();
+            var doubles = outcome.duplicates.length;
+            if (!outcome.entries.length) {
+              BAO.toast.error(doubles
+                ? 'Alle Zeilen gibt es in dieser Lerngruppe schon. Ohne den Haken bei „Dubletten überspringen“ werden sie trotzdem importiert.'
+                : 'Keine Zeile enthielt ein Zielwort.');
+              return false;
+            }
 
             BAO.store.commit(outcome.entries.length + ' Einträge importiert', function (draft) {
               outcome.entries.forEach(function (entry) { draft.lexemes.push(entry); });
             });
-            var message = outcome.entries.length + ' Einträge importiert.';
-            if (outcome.duplicates.length) message += ' ' + outcome.duplicates.length + ' davon gibt es bereits ähnlich.';
-            if (outcome.skipped) message += ' ' + outcome.skipped + ' Zeilen ohne Zielwort übersprungen.';
+            var message = outcome.entries.length + ' ' + util.plural(outcome.entries.length, 'Eintrag', 'Einträge') + ' importiert.';
+            if (doubles) {
+              message += plan.skipDuplicates
+                ? ' ' + doubles + ' ' + util.plural(doubles, 'Dublette', 'Dubletten') + ' übersprungen.'
+                : ' ' + doubles + ' davon gibt es bereits ähnlich.';
+            }
+            if (outcome.skipped) message += ' ' + outcome.skipped + ' ' + util.plural(outcome.skipped, 'Zeile', 'Zeilen') + ' ohne Zielwort übersprungen.';
             BAO.toast.undoable(message, { timeout: 12000 });
             return true;
           }
@@ -622,8 +712,8 @@
         h('div.card__head', {}, h('h2', { text: 'Wortschatzliste als CSV einlesen' })),
         h('div.card__body.stack', {},
           h('p', {
-            text: 'Für vorhandene Listen aus Tabellenprogrammen. Trennzeichen und Spalten werden erkannt '
-              + 'und lassen sich vor dem Import prüfen.'
+            text: 'Für vorhandene Listen aus Tabellenprogrammen. Trennzeichen, Überschrift und Spalten werden '
+              + 'erkannt und lassen sich vor dem Import prüfen. Was es schon gibt, wird übersprungen.'
           }),
           h('button.btn.btn--wide', {
             type: 'button',
@@ -635,7 +725,7 @@
           }),
           h('span.hint', {
             text: 'Erkannte Spaltennamen: Zielwort, Artikel, Deutsch, Wortverbindung, Chunk, Erklärung, '
-              + 'Beispiel, Aussprache, Thema, Tags, Niveau, Status.'
+              + 'Beispiel, Aussprache, Thema, Tags, Niveau, Status – oder die Namen der Sprachen („Französisch“, „Deutsch“).'
           })
         )
       )

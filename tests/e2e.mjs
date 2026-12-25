@@ -1156,6 +1156,169 @@ async function checkGenderByLanguage(browser) {
   await context.close();
 }
 
+/* --- 14k. CSV-Import ------------------------------------------------------------ */
+async function checkCsvImport(browser) {
+  section('14k. CSV-Import: Überschriften, Trennzeichen und Dubletten');
+  const { context, page, errors } = await openOwnApp(browser);
+
+  const logic = await page.evaluate(() => {
+    const C = BAO.csv;
+    const fr = { lang: 'fr', subjectName: 'Französisch' };
+    const map = (line, ctx) => {
+      const m = C.guessMapping(line.split(';'), ctx);
+      return Object.keys(m).sort().map((key) => key + '=' + m[key]).join(' ');
+    };
+    const existing = [BAO.schema.makeLexeme({ article: 'le', term: 'stage' }), BAO.schema.makeLexeme({ article: 'la', term: 'tour' }),
+      BAO.schema.makeLexeme({ term: 'ou' })];
+    const rows = [['le stage'], ['stage'], ['le tour'], ['la tour'], ['où'], ['Stage'], ['neu'], ['neu'], ['']];
+    const all = C.toLexemes(rows, { term: 0 }, { subjectId: 's', groupId: 'g' }, existing);
+    const skip = C.toLexemes(rows, { term: 0 }, { subjectId: 's', groupId: 'g' }, existing, { skipDuplicates: true });
+    return {
+      languages: map('Französisch;Deutsch', fr),
+      languagesHeader: C.looksLikeHeader(['Französisch', 'Deutsch'], fr),
+      field: map('Wortfeld;Wort;Deutsch', fr),
+      kind: map('Wortart;Wort;Deutsch', fr),
+      kindOnly: map('Wortart;Lemma;Bedeutung', fr),
+      bridge: map('Zielwort;Deutsch;Englisch', fr),
+      german: map('Deutsch;Türkisch', { lang: 'de', subjectName: 'DaZ' }),
+      english: map('English;German', { lang: 'en', subjectName: 'Englisch' }),
+      abbreviated: map('Wort (frz.);Bedeutung (dt.);Beispielsatz 1', fr),
+      classic: map('Zielwort;Artikel;Deutsch;Wortverbindung;Thema;Status', fr),
+      noHeader: [['le thème', 'das Thema'], ['Deutschland', 'l’Allemagne'], ['le français', 'Französisch']]
+        .map((row) => C.looksLikeHeader(row, fr)).join(' '),
+      tabs: C.detectDelimiter('le stage, les stages\tdas Praktikum, die Praktika\nla réunion\tdie Besprechung\nl’entreprise, f.\tdas Unternehmen\n'),
+      semicolon: C.detectDelimiter('Zielwort;Deutsch\nle stage;das Praktikum, die Praktika\n'),
+      comma: C.detectDelimiter('a,b,c\n1,2,3\n'),
+      quoted: C.detectDelimiter('"le stage; les stages",das Praktikum\n"la réunion; les réunions",die Besprechung\n'),
+      single: C.detectDelimiter('nur ein Wort\nnoch eins\n'),
+      tabRows: C.parse('le stage, les stages\tdas Praktikum\nla réunion\tdie Besprechung\n').rows,
+      all: [all.entries.length, all.duplicates.length, all.skipped].join('/'),
+      skip: skip.entries.map((entry) => entry.term).join('|') + ' ' + skip.duplicates.length + '/' + skip.skipped
+    };
+  });
+  check('„Französisch;Deutsch“ gilt als Überschrift: Zielwort und Deutsch',
+    logic.languages === 'term=0 translation=1' && logic.languagesHeader === true, logic.languages);
+  check('„Wortfeld;Wort;Deutsch“: „Wort“ ist das Zielwort, „Wortfeld“ nur das Thema', logic.field === 'term=1 topics=0 translation=2', logic.field);
+  check('„Wortart;Wort;Deutsch“: „Wortart“ wird nicht zum Zielwort', logic.kind === 'term=1 translation=2', logic.kind);
+  check('… auch dann nicht, wenn sonst keine Spalte als Zielwort erkannt wird', logic.kindOnly === 'term=1 translation=2', logic.kindOnly);
+  check('Eine weitere Sprachspalte verdrängt das Zielwort nicht', logic.bridge === 'term=0 translation=1', logic.bridge);
+  check('In einem Deutsch-Fach ist „Deutsch“ das Zielwort', logic.german === 'term=0 translation=1', logic.german);
+  check('Englische Überschriften und Abkürzungen („frz.“, „dt.“) werden verstanden',
+    logic.english === 'term=0 translation=1' && logic.abbreviated === 'example=2 term=0 translation=1', logic.english + ' / ' + logic.abbreviated);
+  check('Die gewohnten Spaltennamen gelten weiter',
+    logic.classic === 'article=1 collocation=3 status=5 term=0 topics=4 translation=2', logic.classic);
+  check('Gewöhnliche Einträge in der ersten Zeile gelten nicht als Überschrift', logic.noHeader === 'false false false', logic.noHeader);
+  check('Tabulatoren gewinnen gegen Kommas im Text',
+    logic.tabs === '\t' && logic.tabRows.length === 2 && logic.tabRows[0][0] === 'le stage, les stages' && logic.tabRows[0][1] === 'das Praktikum',
+    JSON.stringify(logic.tabRows));
+  check('Semikolon, Komma und Anführungszeichen werden richtig gelesen',
+    logic.semicolon === ';' && logic.comma === ',' && logic.quoted === ',' && logic.single === ';',
+    [logic.semicolon, logic.comma, logic.quoted, logic.single].join(' '));
+  check('Dubletten werden erkannt: gleiche Schreibweise, auch ohne Artikel und innerhalb der Datei', logic.all === '8/4/1', logic.all);
+  check('„le tour“ ist nicht „la tour“, „où“ nicht „ou“, „Stage“ nicht „stage“ – übersprungen wird nur, was wirklich gleich ist',
+    logic.skip === 'le tour|où|Stage|neu 4/1', logic.skip);
+
+  // Der Dialog
+  await page.evaluate(() => { BAO.app.setContext('sub_fr', 'grp_fr9b'); BAO.app.go('daten'); });
+  await page.waitForTimeout(300);
+  const before = await page.evaluate(() => BAO.select.lexemesOfGroup(BAO.store.getState(), 'grp_fr9b').length);
+  const drop = (text) => page.evaluate((content) => {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File([content], 'liste.csv', { type: 'text/csv' }));
+    document.querySelector('#view').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: transfer }));
+  }, text);
+  const dialog = () => page.evaluate(() => {
+    const modal = document.querySelector('.modal');
+    const boxes = modal.querySelectorAll('.toggle-row input');
+    const selects = modal.querySelectorAll('select');
+    return {
+      delimiter: selects[0].value,
+      delimiterLabel: selects[0].selectedOptions[0].textContent,
+      header: boxes[0].checked,
+      duplicatesShown: !boxes[1].closest('.toggle-row').hidden,
+      duplicates: boxes[1].checked,
+      duplicateLabel: boxes[1].closest('.toggle-row').textContent,
+      summary: modal.querySelector('.note[role="status"]').textContent,
+      preview: Array.from(modal.querySelectorAll('table.mini tbody tr')).map((row) => row.textContent),
+      columns: Array.from(modal.querySelectorAll('table.mini thead th')).map((cell) => cell.textContent).join('|')
+    };
+  });
+
+  await drop('Französisch;Deutsch\nle stage;das Praktikum\nla candidature spontanée;die Initiativbewerbung\nle tuteur;der Betreuer\nle tuteur;der Tutor\n;leer\n');
+  await page.waitForSelector('.modal');
+  await page.waitForTimeout(150);
+  let state = await dialog();
+  check('Der Dialog erkennt Semikolon und Überschrift',
+    state.delimiter === ';' && state.delimiterLabel.includes('erkannt') && state.header === true, JSON.stringify(state));
+  check('Die Überschrift steht nicht in der Vorschau', state.columns === 'Zielwort|Deutsch' && !state.preview.some((row) => row.includes('Französisch')),
+    state.columns + ' ' + JSON.stringify(state.preview));
+  check('Vor dem Import steht da, was geschieht: 2 neu, 2 Dubletten, 1 ohne Zielwort',
+    state.summary.startsWith('5 Zeilen · 2 werden importiert · 2 gibt es') && state.summary.endsWith('1 ohne Zielwort'), state.summary);
+  check('Dubletten werden übersprungen – das lässt sich abwählen',
+    state.duplicatesShown && state.duplicates && state.duplicateLabel.includes('(2)'), state.duplicateLabel);
+  await page.screenshot({ path: join(shotDir, 'csv-import.png') });
+
+  await page.uncheck('.modal .toggle-row input >> nth=1');
+  state = await dialog();
+  check('Ohne den Haken kommen auch die Dubletten mit', state.summary.includes('4 werden importiert'), state.summary);
+  await page.check('.modal .toggle-row input >> nth=1');
+
+  await page.uncheck('.modal .toggle-row input >> nth=0');
+  state = await dialog();
+  check('„Erste Zeile ist Überschrift“ abgewählt: Die Zeile zählt als Eintrag',
+    state.summary.startsWith('6 Zeilen') && state.preview[0].includes('Französisch') && state.columns === 'Zielwort|Deutsch', state.summary);
+  await page.check('.modal .toggle-row input >> nth=0');
+
+  await page.selectOption('.modal select >> nth=0', ',');
+  state = await dialog();
+  check('Ein anderes Trennzeichen liest die Datei neu: mit dem Komma bleibt eine einzige Spalte',
+    state.columns === 'Zielwort' && state.header === false && state.preview[1] === 'le stage;das Praktikum', JSON.stringify(state.preview));
+  await page.selectOption('.modal select >> nth=0', ';');
+  state = await dialog();
+  check('Zurück beim Semikolon stimmt alles wieder', state.header && state.summary.includes('2 werden importiert'), state.summary);
+
+  await page.click('.modal button:text-is("Einträge importieren")');
+  await page.waitForTimeout(300);
+  const after = await page.evaluate(() => {
+    const list = BAO.select.lexemesOfGroup(BAO.store.getState(), 'grp_fr9b');
+    return {
+      count: list.length,
+      stage: list.filter((l) => BAO.ui.termLabel(l) === 'le stage').length,
+      tuteur: list.filter((l) => l.term === 'le tuteur').map((l) => l.translation).join('|'),
+      header: list.some((l) => l.term === 'Französisch'),
+      toast: Array.from(document.querySelectorAll('.toast__text')).map((node) => node.textContent).join(' ')
+    };
+  });
+  check('Importiert sind genau die zwei neuen Einträge', after.count === before + 2 && after.stage === 1 && after.tuteur === 'der Betreuer' && !after.header,
+    JSON.stringify(after));
+  check('Die Meldung nennt die übersprungenen Dubletten', after.toast.includes('2 Einträge importiert') && after.toast.includes('2 Dubletten übersprungen'), after.toast);
+
+  // Tabulatoren mit Kommas, ohne Überschrift
+  await drop('le métier, les métiers\tder Beruf\nla formation\tdie Ausbildung, die Schulung\n');
+  await page.waitForSelector('.modal');
+  await page.waitForTimeout(150);
+  state = await dialog();
+  check('Eine Liste mit Tabulatoren und Kommas: Tabulator erkannt, keine Überschrift, zwei Spalten',
+    state.delimiter === '\t' && state.header === false && state.columns === 'Zielwort|Deutsch'
+      && state.preview[0] === 'le métier, les métiersder Beruf', JSON.stringify(state));
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(150);
+
+  // Alles schon vorhanden
+  await drop('Zielwort;Deutsch\nle stage;das Praktikum\n');
+  await page.waitForSelector('.modal');
+  await page.waitForTimeout(150);
+  await page.click('.modal button:text-is("Einträge importieren")');
+  await page.waitForTimeout(200);
+  check('Gibt es alle Zeilen schon, bleibt der Dialog offen und sagt es',
+    await dialogTitle(page) === 'CSV-Datei einlesen'
+      && (await page.evaluate(() => Array.from(document.querySelectorAll('.toast__text')).map((node) => node.textContent).join(' '))).includes('gibt es in dieser Lerngruppe schon'));
+  await page.keyboard.press('Escape');
+
+  check('keine Fehler beim CSV-Import', errors.length === 0, errors.slice(0, 3).join(' | '));
+  await context.close();
+}
+
 /* ==========================================================================
    Der große Durchlauf: Abschnitte 1 bis 14b bauen aufeinander auf und teilen
    sich einen Bestand – so, wie eine Lehrkraft die App nach und nach füllt.
@@ -3701,6 +3864,7 @@ const PARTS = [
   ['14h', checkFullscreenLayers],
   ['14i', checkSmallFixes],
   ['14j', checkGenderByLanguage],
+  ['14k', checkCsvImport],
   ['15', checkPortable]
 ];
 

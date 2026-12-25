@@ -528,10 +528,18 @@ Tafeln und Whiteboards eingeschlossen.
 
 ### CSV-Import
 
-Für vorhandene Listen aus Tabellenprogrammen. Trennzeichen (`;` `,` Tabulator `|`) und Spalten werden
-erkannt – gängige Überschriften wie *Zielwort, Artikel, Deutsch, Wortverbindung, Chunk, Erklärung,
-Beispiel, Aussprache, Thema, Tags, Niveau, Status* werden automatisch zugeordnet. Die Zuordnung ist vor
-dem Import sichtbar und änderbar, mit Vorschau.
+Für vorhandene Listen aus Tabellenprogrammen. Die App erkennt das Trennzeichen (Tabulator, `;`, `,`, `|`)
+daran, dass es die Zeilen gleichmäßig teilt – Kommas im Text stören eine Liste mit Tabulatoren also
+nicht. Gängige Überschriften werden zugeordnet: *Zielwort, Artikel, Deutsch, Wortverbindung, Chunk,
+Erklärung, Beispiel, Aussprache, Thema, Tags, Niveau, Status* ebenso wie Sprachnamen
+(„Französisch;Deutsch“, „Wort (frz.);Bedeutung (dt.)“).
+
+Vor dem Import zeigt der Dialog eine Vorschau und sagt, was geschehen wird: wie viele Zeilen neu sind,
+wie viele es schon gibt und wie viele kein Zielwort haben. Ändern lassen sich das **Trennzeichen**, der
+Schalter **Erste Zeile ist Überschrift** und die Zuordnung jeder Spalte. **Dubletten überspringen** ist
+voreingestellt. Als Dublette gilt nur, was genauso geschrieben ist wie ein vorhandener Eintrag oder eine
+frühere Zeile der Datei, mit oder ohne Artikel – „le tour“ und „la tour“ bleiben zwei Wörter, „où“ ist
+nicht „ou“.
 
 Für den Alltag gibt es außerdem **Mehrere Zeilen einfügen**: eine Zeile je Eintrag, getrennt durch
 `=`, `–`, `-`, Semikolon oder Tabulator.
